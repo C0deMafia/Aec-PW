@@ -67,11 +67,12 @@ export function createApp(deps: AppDeps): Express {
   api.post('/analyze', apiRateLimiter(deps.analyzeRateLimitPerMinute ?? DEFAULT_ANALYZE_LIMIT, { behindCloudflare }));
   api.use(express.json({ limit: JSON_BODY_LIMIT }));
   api.use(
-    configRouter({ aiAvailable: deps.analyzer !== undefined, requestTimeoutMs: requestTimeoutMs(deps.geminiTimeoutMs) }),
+    configRouter({
+      aiAvailable: deps.analyzer !== undefined,
+      requestTimeoutMs: requestTimeoutMs(deps.geminiTimeoutMs),
+    }),
   );
-  api.use(
-    analyzeRouter({ analyzer: deps.analyzer, cache, logger: deps.logger, timeoutMs: deps.geminiTimeoutMs }),
-  );
+  api.use(analyzeRouter({ analyzer: deps.analyzer, cache, logger: deps.logger, timeoutMs: deps.geminiTimeoutMs }));
   api.use(notFound);
   app.use('/api', api);
 

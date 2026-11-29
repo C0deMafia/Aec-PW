@@ -14,11 +14,36 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       eqeqeq: ['error', 'always'],
       'no-console': 'error',
+      // Keep modules and functions small and readable.
+      complexity: ['error', 12],
+      'max-depth': ['error', 3],
+      'max-params': ['error', 5],
+      'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
+      'prefer-const': 'error',
+      'no-else-return': 'error',
     },
   },
   {
+    // Tests are allowed to be long: one file per module under test.
+    files: ['tests/**/*.ts'],
+    rules: { 'max-lines': 'off' },
+  },
+  {
+    // Browser modules: plain JavaScript, type-checked through JSDoc (tsconfig.frontend.json).
     files: ['public/js/**/*.js'],
     languageOptions: { globals: globals.browser, sourceType: 'module' },
-    rules: { eqeqeq: ['error', 'always'], 'no-console': 'warn' },
+    rules: {
+      eqeqeq: ['error', 'always'],
+      'no-console': 'error',
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      complexity: ['error', 12],
+      'max-depth': ['error', 3],
+      'max-params': ['error', 5],
+      'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
+      'prefer-const': 'error',
+      'no-else-return': 'error',
+      'no-var': 'error',
+      'object-shorthand': 'error',
+    },
   },
 );

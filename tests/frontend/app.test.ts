@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { listCountries } from '../../src/domain/contacts.js';
+import { ALLOWED_MIME_TYPES } from '../../src/domain/schema.js';
 import { makeCard } from './fixtures.js';
 import { FakeMediaRecorder, cleanNavigator, installFakeMic } from './fakes.js';
 
@@ -12,21 +14,27 @@ const CONFIG = {
     { code: 'en', name: 'English', nativeName: 'English' },
     { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी' },
   ],
-  countries: [
-    { code: 'IN', name: 'India', emergency: '112' },
-    { code: 'US', name: 'United States', emergency: '911' },
-  ],
+  countries: listCountries().filter((c) => c.code === 'IN' || c.code === 'US'),
   aiAvailable: true,
   requestTimeoutMs: 70_000,
-  limits: { maxTextChars: 10_000, maxFiles: 4, maxFileBytes: 5 * 1024 * 1024 },
+  limits: {
+    maxTextChars: 10_000,
+    maxFiles: 4,
+    maxFileBytes: 5 * 1024 * 1024,
+    allowedMimeTypes: [...ALLOWED_MIME_TYPES],
+  },
 };
 
 type Analyze = (body: Record<string, unknown>, init: RequestInit) => Response | Promise<Response>;
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
-const apiError = (status: number, code: string, extra: Record<string, unknown> = {}, headers?: Record<string, string>) =>
-  json(status, { error: { code, message: `${code} message`, requestId: 'req-9', ...extra } }, headers);
+const apiError = (
+  status: number,
+  code: string,
+  extra: Record<string, unknown> = {},
+  headers?: Record<string, string>,
+) => json(status, { error: { code, message: `${code} message`, requestId: 'req-9', ...extra } }, headers);
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -44,10 +52,13 @@ async function boot(analyze: Analyze, config: unknown = CONFIG, path = '/app') {
   history.replaceState(null, '', path);
   document.body.innerHTML = new DOMParser().parseFromString(APP_HTML, 'text/html').body.innerHTML;
   const analyzeMock = vi.fn(analyze);
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
-    if (url === '/api/config') return config instanceof Response ? config : json(200, config);
-    return analyzeMock(JSON.parse(String(init.body)) as Record<string, unknown>, init);
-  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url === '/api/config') return config instanceof Response ? config : json(200, config);
+      return analyzeMock(JSON.parse(String(init.body)) as Record<string, unknown>, init);
+    }),
+  );
   vi.resetModules();
   const spies = [vi.spyOn(document, 'addEventListener'), vi.spyOn(window, 'addEventListener')];
   await import('../../public/js/app.js');
@@ -56,7 +67,10 @@ async function boot(analyze: Analyze, config: unknown = CONFIG, path = '/app') {
     spy.mockRestore();
   });
   await vi.waitFor(() =>
-    expect(byId<HTMLSelectElement>('country-select').options.length === 2 || byId('status').textContent !== '').toBe(true));
+    expect(byId<HTMLSelectElement>('country-select').options.length === 2 || byId('status').textContent !== '').toBe(
+      true,
+    ),
+  );
   return analyzeMock;
 }
 
@@ -99,7 +113,10 @@ describe('app.js', () => {
       await boot(() => json(200, makeCard()));
       expect(byId<HTMLSelectElement>('language-select').options[1]?.textContent).toBe('हिन्दी (Hindi)');
       expect(byId<HTMLSelectElement>('qs-language').options).toHaveLength(2);
-      expect(Array.from(byId<HTMLSelectElement>('country-select').options).map((o) => o.textContent)).toEqual(['IN · 112', 'US · 911']);
+      expect(Array.from(byId<HTMLSelectElement>('country-select').options).map((o) => o.textContent)).toEqual([
+        'IN · 112',
+        'US · 911',
+      ]);
       expect(byId<HTMLSelectElement>('qs-country').options[1]?.textContent).toBe('United States · 911');
       expect(byId<HTMLSelectElement>('emergency-country').options).toHaveLength(2);
       expect(byId('char-count').textContent).toBe('0 / 10,000 characters');
@@ -130,7 +147,9 @@ describe('app.js', () => {
     it('uses a sample from the samples page: navigates to /app and turns on the live check', async () => {
       await boot(() => json(200, makeCard()), CONFIG, '/app/samples');
       expect(byId('sample-grid').querySelectorAll(':scope > li')).toHaveLength(6);
-      const flood = Array.from(byId('sample-grid').querySelectorAll('button')).find((b) => b.textContent?.includes('Flood warning'));
+      const flood = Array.from(byId('sample-grid').querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Flood warning'),
+      );
       flood?.click();
       expect(location.pathname).toBe('/app');
       await vi.waitFor(() => expect(byId('status').textContent).toContain('Live web check turned on'));
@@ -142,7 +161,9 @@ describe('app.js', () => {
       vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
         new Proxy({}, { get: (_t, k) => (k === 'canvas' ? undefined : vi.fn()) }) as CanvasRenderingContext2D,
       );
-      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['png'], { type: 'image/png' })));
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) =>
+        cb(new Blob(['png'], { type: 'image/png' })),
+      );
       let sent: Record<string, unknown> = {};
       await boot((body) => {
         sent = body;
@@ -175,7 +196,10 @@ describe('app.js', () => {
     it('sends the Intake, stores the card and opens its page with focus on the heading', async () => {
       Object.defineProperty(navigator, 'geolocation', {
         configurable: true,
-        value: { getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: 28.612345, longitude: 77.209876 } } as GeolocationPosition) },
+        value: {
+          getCurrentPosition: (ok: PositionCallback) =>
+            ok({ coords: { latitude: 28.612345, longitude: 77.209876 } } as GeolocationPosition),
+        },
       });
       const analyze = await boot(() => json(200, makeCard()));
       const country = byId<HTMLSelectElement>('country-select');
@@ -197,7 +221,11 @@ describe('app.js', () => {
       expect(document.activeElement?.id).toBe('card-title');
       expect(byId('card-title').tagName).toBe('H1');
       expect(byId('summary-title').textContent).toBe('Road accident');
-      expect(Array.from(byId('breadcrumb').querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual(['/app', '/app/cards', '/app/cards/req-123']);
+      expect(Array.from(byId('breadcrumb').querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual([
+        '/app',
+        '/app/cards',
+        '/app/cards/req-123',
+      ]);
       expect(byId('breadcrumb').hidden).toBe(false);
       expect(byId('recent-list').querySelector('a')?.getAttribute('href')).toBe('/app/cards/req-123');
       expect(byId('status').textContent).toContain('Action Card ready. Severity Critical.');
@@ -215,7 +243,12 @@ describe('app.js', () => {
     it('shows progress, ignores a second submit while busy and keeps focus on the send button', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       let release: (r: Response) => void = () => undefined;
-      const analyze = await boot(() => new Promise<Response>((r) => { release = r; }));
+      const analyze = await boot(
+        () =>
+          new Promise<Response>((r) => {
+            release = r;
+          }),
+      );
       typeText('help');
       const submit = byId<HTMLButtonElement>('submit-btn');
       submit.focus();
@@ -227,7 +260,9 @@ describe('app.js', () => {
       expect(document.activeElement).toBe(submit);
       expect(byId('card-region').getAttribute('aria-busy')).toBe('true');
       expect(byId('suggestions').hidden).toBe(true);
-      expect(byId('card-region').querySelector('[aria-current="step"]')?.textContent).toContain('Structuring with Gemini');
+      expect(byId('card-region').querySelector('[aria-current="step"]')?.textContent).toContain(
+        'Structuring with Gemini',
+      );
       vi.advanceTimersByTime(4000);
       expect(byId('card-region').querySelector('[aria-current="step"]')?.textContent).toContain('Verifying');
       expect(byId('status').textContent).toContain('usually takes 5–20 seconds');
@@ -239,7 +274,12 @@ describe('app.js', () => {
 
     it('stays on the current page when the user navigated away while waiting', async () => {
       let release: (r: Response) => void = () => undefined;
-      const analyze = await boot(() => new Promise<Response>((r) => { release = r; }));
+      const analyze = await boot(
+        () =>
+          new Promise<Response>((r) => {
+            release = r;
+          }),
+      );
       typeText('help');
       byId<HTMLFormElement>('intake-form').requestSubmit();
       await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
@@ -321,10 +361,20 @@ describe('app.js', () => {
     it('treats an unexpected failure while building the request as INTERNAL', async () => {
       await boot(() => json(200, makeCard()));
       const input = byId<HTMLInputElement>('file-input');
-      Object.defineProperty(input, 'files', { value: [new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' })], configurable: true });
+      Object.defineProperty(input, 'files', {
+        value: [new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' })],
+        configurable: true,
+      });
       input.dispatchEvent(new Event('change'));
       await vi.waitFor(() => expect(byId('file-list').children).toHaveLength(1));
-      vi.stubGlobal('FileReader', class { readAsDataURL() { throw new Error('boom'); } });
+      vi.stubGlobal(
+        'FileReader',
+        class {
+          readAsDataURL() {
+            throw new Error('boom');
+          }
+        },
+      );
       await submitText('x');
       expect(byId('error-text').textContent).toContain('Something went wrong');
     });
@@ -350,7 +400,10 @@ describe('app.js', () => {
       input.dispatchEvent(new Event('change'));
       await vi.waitFor(() => expect(byId('file-list').querySelectorAll('li')).toHaveLength(2));
       expect(byId('error-text').textContent).toContain('a.txt: unsupported type');
-      expect(Array.from(byId('file-list').querySelectorAll('.file-icon')).map((i) => i.textContent)).toEqual(['PDF', 'AUD']);
+      expect(Array.from(byId('file-list').querySelectorAll('.file-icon')).map((i) => i.textContent)).toEqual([
+        'PDF',
+        'AUD',
+      ]);
       click('#file-list button[aria-label="Remove scan.pdf"]');
       expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove note.webm');
       click('#file-list button[aria-label="Remove note.webm"]');
@@ -362,7 +415,12 @@ describe('app.js', () => {
     it('records a voice note with a stable name, aria-pressed and a double-click guard', async () => {
       let grant: (stream: unknown) => void = () => undefined;
       const track = { stop: vi.fn() };
-      const { gum } = installFakeMic(() => new Promise((r) => { grant = r; }));
+      const { gum } = installFakeMic(
+        () =>
+          new Promise((r) => {
+            grant = r;
+          }),
+      );
       await boot(() => json(200, makeCard()));
       const btn = byId<HTMLButtonElement>('record-btn');
       btn.click();
@@ -437,7 +495,10 @@ describe('app.js', () => {
     });
 
     it('restores cards from sessionStorage on reload', async () => {
-      sessionStorage.setItem('lifebridge.cards.v1', JSON.stringify([{ id: 'saved', createdAt: Date.now(), card: makeCard({ domain: 'fire' }) }]));
+      sessionStorage.setItem(
+        'lifebridge.cards.v1',
+        JSON.stringify([{ id: 'saved', createdAt: Date.now(), card: makeCard({ domain: 'fire' }) }]),
+      );
       await boot(() => json(200, makeCard()), CONFIG, '/app/cards/saved');
       expect(byId('card-title').textContent).toBe('Fire');
       expect(byId('recent-list').textContent).toContain('Fire');
@@ -450,7 +511,9 @@ describe('app.js', () => {
       const select = byId<HTMLSelectElement>('emergency-country');
       select.value = 'US';
       select.dispatchEvent(new Event('change'));
-      expect(Array.from(byId('call-slot').querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual(['tel:911']);
+      expect(Array.from(byId('call-slot').querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual([
+        'tel:911',
+      ]);
       expect(byId<HTMLSelectElement>('country-select').value).toBe('US');
       expect(byId<HTMLSelectElement>('qs-country').value).toBe('US');
       expect(byId('sos-link').getAttribute('href')).toBe('tel:911');

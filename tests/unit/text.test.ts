@@ -122,7 +122,9 @@ describe('containsEvidence negation safety', () => {
   });
 
   it('requires fuzzy matches to fall inside one nearby window', () => {
-    expect(containsEvidence('bleeding from the head and he is unconscious', 'bleeding from head unconscious')).toBe(false);
+    expect(containsEvidence('bleeding from the head and he is unconscious', 'bleeding from head unconscious')).toBe(
+      false,
+    );
     expect(containsEvidence('heavy bleeding from the head right now', 'heavy bleeding from head right now')).toBe(true);
   });
 });

@@ -2,9 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { AnalyzeRequestSchema, type ActionCard } from '../../src/domain/schema.js';
 import { AppError } from '../../src/errors.js';
 import { silentLogger } from '../../src/logger.js';
-import { analyzeIntake, describePlace, assertFilesMatchTypes, MAX_ATTEMPTS, type AnalyzeDeps } from '../../src/services/analyze.js';
+import {
+  analyzeIntake,
+  describePlace,
+  assertFilesMatchTypes,
+  MAX_ATTEMPTS,
+  type AnalyzeDeps,
+} from '../../src/services/analyze.js';
 import { LruCache } from '../../src/services/cache.js';
-import { fakeAnalyzer, MISMATCHED_B64, PNG_B64, SAMPLE_TEXT, validModelOutput, type FakeAnalyzer } from '../helpers/fixtures.js';
+import {
+  fakeAnalyzer,
+  MISMATCHED_B64,
+  PNG_B64,
+  SAMPLE_TEXT,
+  validModelOutput,
+  type FakeAnalyzer,
+} from '../helpers/fixtures.js';
 
 const deps = (analyzer: FakeAnalyzer | undefined, overrides: Partial<AnalyzeDeps> = {}): AnalyzeDeps => {
   let t = 1_000;
@@ -22,7 +35,9 @@ const request = (body: unknown) => AnalyzeRequestSchema.parse(body);
 
 describe('assertFilesMatchTypes', () => {
   it('accepts files whose bytes match their type', () => {
-    expect(() => assertFilesMatchTypes(request({ files: [{ name: 'a.png', mimeType: 'image/png', data: PNG_B64 }] }))).not.toThrow();
+    expect(() =>
+      assertFilesMatchTypes(request({ files: [{ name: 'a.png', mimeType: 'image/png', data: PNG_B64 }] })),
+    ).not.toThrow();
   });
 
   it('lists every mismatched file in the error details', () => {
@@ -166,7 +181,11 @@ describe('analyzeIntake', () => {
     );
     expect(withFile.card.facts[0]?.status).toBe('transcribed');
 
-    const textOnly = await analyzeIntake(request({ text: 'help' }), 'r', deps(fakeAnalyzer({ kind: 'returns', output })));
+    const textOnly = await analyzeIntake(
+      request({ text: 'help' }),
+      'r',
+      deps(fakeAnalyzer({ kind: 'returns', output })),
+    );
     expect(textOnly.card.facts[0]?.status).toBe('unverified');
   });
 });
@@ -185,7 +204,10 @@ describe('analyzeIntake: live check robustness', () => {
   it('redacts unverified phone numbers from the live check note', async () => {
     const analyzer = fakeAnalyzer(
       { kind: 'returns' },
-      { kind: 'returns', result: { status: 'corroborated', note: 'Call control room 9876543210 for updates.', sources: [] } },
+      {
+        kind: 'returns',
+        result: { status: 'corroborated', note: 'Call control room 9876543210 for updates.', sources: [] },
+      },
     );
     const { card } = await analyzeIntake(request({ text: SAMPLE_TEXT, liveCheck: true }), 'r', deps(analyzer));
     expect(card.liveCheck.note).not.toContain('9876543210');

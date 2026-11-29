@@ -1,8 +1,15 @@
 import { buildActionCard } from '../domain/actionCard.js';
 import { DIRECTORY, type CountryCode } from '../domain/contacts.js';
 import { matchesMagicBytes } from '../domain/fileSniff.js';
-import { ModelOutputSchema, type ActionCard, type AnalyzeRequest, type LiveCheckResult, type ModelOutput } from '../domain/schema.js';
-import { redactUnknownNumbers, runVerification } from '../domain/verify.js';
+import {
+  ModelOutputSchema,
+  type ActionCard,
+  type AnalyzeRequest,
+  type LiveCheckResult,
+  type ModelOutput,
+} from '../domain/schema.js';
+import { redactUnknownNumbers } from '../domain/guards.js';
+import { runVerification } from '../domain/verify.js';
 import { AppError } from '../errors.js';
 import type { Logger } from '../logger.js';
 import { cacheKey, type LruCache } from './cache.js';
@@ -51,7 +58,11 @@ function isAbort(err: unknown, signal: AbortSignal): boolean {
 export function assertFilesMatchTypes(request: AnalyzeRequest): void {
   const bad = request.files.filter((f) => !matchesMagicBytes(f.mimeType, f.data)).map((f) => f.name);
   if (bad.length > 0) {
-    throw new AppError('VALIDATION_ERROR', 'A file does not match its declared type.', bad.map((n) => `files: ${n}`));
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'A file does not match its declared type.',
+      bad.map((n) => `files: ${n}`),
+    );
   }
 }
 

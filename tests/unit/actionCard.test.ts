@@ -12,7 +12,7 @@ import { OUTPUT_LIMITS, type LiveCheckResult, type ModelOutput } from '../../src
 import { runVerification } from '../../src/domain/verify.js';
 import { SAMPLE_TEXT, validModelOutput } from '../helpers/fixtures.js';
 
-const PUNE = { lat: 18.520430, lng: 73.856743 };
+const PUNE = { lat: 18.52043, lng: 73.856743 };
 const SKIPPED: LiveCheckResult = { status: 'skipped', note: 'not requested', sources: [] };
 
 const cardInput = (output: ModelOutput = validModelOutput(), extra: Partial<BuildCardInput> = {}): BuildCardInput => ({

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import { ALLOWED_MIME_TYPES, MAX_FILE_BYTES, MAX_FILES } from '../../src/domain/schema.js';
 import {
-  DEFAULT_LIMITS,
   downscaleImage,
   fileToBase64,
   formatBytes,
@@ -15,6 +15,9 @@ import { SAMPLES, drawSampleImage } from '../../public/js/samples.js';
 import { describeMicError, pickMimeType } from '../../public/js/recorder.js';
 
 const MB = 1024 * 1024;
+/** The limits GET /api/config serves. */
+const LIMITS = { maxFiles: MAX_FILES, maxFileBytes: MAX_FILE_BYTES, allowedMimeTypes: ALLOWED_MIME_TYPES };
+const mime = (type: string | undefined) => normalizeMimeType(type, ALLOWED_MIME_TYPES);
 
 function fakeFile(name: string, type: string, size: number): File {
   const file = new File(['x'], name, { type });
@@ -34,34 +37,38 @@ describe('formatBytes', () => {
 
 describe('normalizeMimeType', () => {
   it('accepts allowed types, strips codecs and maps aliases', () => {
-    expect(normalizeMimeType('image/png')).toBe('image/png');
-    expect(normalizeMimeType('audio/webm;codecs=opus')).toBe('audio/webm');
-    expect(normalizeMimeType('audio/x-wav')).toBe('audio/wav');
-    expect(normalizeMimeType('IMAGE/JPG')).toBe('image/jpeg');
+    expect(mime('image/png')).toBe('image/png');
+    expect(mime('audio/webm;codecs=opus')).toBe('audio/webm');
+    expect(mime('audio/x-wav')).toBe('audio/wav');
+    expect(mime('IMAGE/JPG')).toBe('image/jpeg');
   });
 
   it('rejects unsupported or empty types', () => {
-    expect(normalizeMimeType('text/html')).toBeNull();
-    expect(normalizeMimeType('image/svg+xml')).toBeNull();
-    expect(normalizeMimeType('')).toBeNull();
-    expect(normalizeMimeType(undefined)).toBeNull();
-    expect(normalizeMimeType('toString')).toBeNull();
+    expect(mime('text/html')).toBeNull();
+    expect(mime('image/svg+xml')).toBeNull();
+    expect(mime('')).toBeNull();
+    expect(mime(undefined)).toBeNull();
+    expect(mime('toString')).toBeNull();
   });
 });
 
 describe('validateFiles', () => {
   it('accepts valid files with their canonical MIME type', () => {
-    const { accepted, errors } = validateFiles([fakeFile('scan.pdf', 'application/pdf', 2 * MB)]);
+    const { accepted, errors } = validateFiles([fakeFile('scan.pdf', 'application/pdf', 2 * MB)], 0, LIMITS);
     expect(errors).toEqual([]);
     expect(accepted[0]?.mimeType).toBe('application/pdf');
   });
 
   it('rejects wrong type, oversize and empty files', () => {
-    const { accepted, errors } = validateFiles([
-      fakeFile('page.html', 'text/html', 10),
-      fakeFile('huge.png', 'image/png', 6 * MB),
-      fakeFile('empty.jpg', 'image/jpeg', 0),
-    ]);
+    const { accepted, errors } = validateFiles(
+      [
+        fakeFile('page.html', 'text/html', 10),
+        fakeFile('huge.png', 'image/png', 6 * MB),
+        fakeFile('empty.jpg', 'image/jpeg', 0),
+      ],
+      0,
+      LIMITS,
+    );
     expect(accepted).toHaveLength(0);
     expect(errors[0]).toContain('unsupported type');
     expect(errors[1]).toContain('over the 5 MB limit');
@@ -70,14 +77,18 @@ describe('validateFiles', () => {
 
   it('enforces the file count across existing attachments', () => {
     const files = [1, 2, 3].map((n) => fakeFile(`p${n}.jpg`, 'image/jpeg', 100));
-    const { accepted, errors } = validateFiles(files, DEFAULT_LIMITS.maxFiles - 1);
+    const { accepted, errors } = validateFiles(files, LIMITS.maxFiles - 1, LIMITS);
     expect(accepted).toHaveLength(1);
     expect(errors).toHaveLength(2);
     expect(errors[0]).toContain('up to 4 files');
   });
 
   it('honours limits supplied by the server config', () => {
-    const { accepted, errors } = validateFiles([fakeFile('a.png', 'image/png', 2000)], 0, { maxFiles: 1, maxFileBytes: 1000 });
+    const { accepted, errors } = validateFiles([fakeFile('a.png', 'image/png', 2000)], 0, {
+      ...LIMITS,
+      maxFiles: 1,
+      maxFileBytes: 1000,
+    });
     expect(accepted).toHaveLength(0);
     expect(errors[0]).toContain('limit');
   });
@@ -103,7 +114,10 @@ describe('file encoding and downscaling helpers', () => {
 
   it('re-encodes large images as JPEG within 1600 px', async () => {
     const close = vi.fn();
-    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 4000, height: 3000, close })));
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 4000, height: 3000, close })),
+    );
     const drawImage = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       fillRect: vi.fn(),
@@ -117,7 +131,10 @@ describe('file encoding and downscaling helpers', () => {
     expect(close).toHaveBeenCalled();
 
     const small = fakeFile('small.png', 'image/png', 1000);
-    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 100, height: 100, close })));
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 100, height: 100, close })),
+    );
     await expect(downscaleImage(small)).resolves.toBe(small);
     vi.unstubAllGlobals();
   });

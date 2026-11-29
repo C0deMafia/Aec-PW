@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import axe from 'axe-core';
 import { JSDOM } from 'jsdom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { renderActionCard, renderEmergencyFallback, renderSummaryCard } from '../../public/js/render.js';
+import { renderActionCard, renderEmergencyFallback } from '../../public/js/render/card.js';
+import { renderSummaryCard } from '../../public/js/render/summary.js';
 import { makeCard } from './fixtures.js';
 
 const APP_HTML = readFileSync(resolve(process.cwd(), 'public/app.html'), 'utf8');
@@ -27,7 +28,13 @@ describe('app.html (static) accessibility', () => {
   it('declares language, landmarks, one visible h1 and a skip link', () => {
     expect(document.documentElement.lang).toBe('en');
     expect(visibleH1()).toHaveLength(1);
-    for (const selector of ['header', 'nav#sidebar[aria-label]', 'main#main', 'footer', 'nav#breadcrumb[aria-label="Breadcrumb"]']) {
+    for (const selector of [
+      'header',
+      'nav#sidebar[aria-label]',
+      'main#main',
+      'footer',
+      'nav#breadcrumb[aria-label="Breadcrumb"]',
+    ]) {
       expect(document.querySelector(selector)).not.toBeNull();
     }
     expect(document.querySelector('a.skip-link')?.getAttribute('href')).toBe('#main');
@@ -36,23 +43,38 @@ describe('app.html (static) accessibility', () => {
     }
   });
 
-  it('labels every control and exposes live regions', () => {
-    expect(document.getElementById('status')?.getAttribute('role')).toBe('status');
-    expect(document.getElementById('status')?.getAttribute('aria-live')).toBe('polite');
-    expect(document.getElementById('error')?.getAttribute('role')).toBe('alert');
-    expect(document.getElementById('card-region')?.getAttribute('aria-busy')).toBe('false');
-    const textarea = document.getElementById('intake-text');
-    expect(textarea?.getAttribute('maxlength')).toBe('10000');
-    expect(textarea?.getAttribute('aria-describedby')).toBe('composer-hint char-count intake-error');
-    for (const id of ['intake-text', 'language-select', 'country-select', 'qs-language', 'qs-country', 'emergency-country', 'search']) {
+  const attr = (id: string, name: string) => document.getElementById(id)?.getAttribute(name);
+
+  it('exposes live regions and describes the composer', () => {
+    expect(attr('status', 'role')).toBe('status');
+    expect(attr('status', 'aria-live')).toBe('polite');
+    expect(attr('error', 'role')).toBe('alert');
+    expect(attr('card-region', 'aria-busy')).toBe('false');
+    expect(attr('intake-text', 'maxlength')).toBe('10000');
+    expect(attr('intake-text', 'aria-describedby')).toBe('composer-hint char-count intake-error');
+  });
+
+  it('labels every control and wires toggles to what they control', () => {
+    for (const id of [
+      'intake-text',
+      'language-select',
+      'country-select',
+      'qs-language',
+      'qs-country',
+      'emergency-country',
+      'search',
+    ]) {
       expect(document.querySelector(`label[for="${id}"]`)?.textContent?.trim()).toBeTruthy();
     }
-    for (const id of ['record-btn', 'location-btn', 'live-btn']) expect(document.getElementById(id)?.getAttribute('aria-pressed')).toBe('false');
+    for (const id of ['record-btn', 'location-btn', 'live-btn']) expect(attr(id, 'aria-pressed')).toBe('false');
     expect(document.getElementById('submit-btn')?.textContent?.trim()).toBe('Create Action Card');
-    expect(document.getElementById('brand-btn')?.getAttribute('aria-controls')).toBe('quick-settings');
-    expect(document.getElementById('menu-btn')?.getAttribute('aria-controls')).toBe('sidebar');
-    expect(document.getElementById('recent-toggle')?.getAttribute('aria-controls')).toBe('recent-body');
-    expect(document.getElementById('search')?.getAttribute('aria-keyshortcuts')).toBe('/');
+    expect(attr('brand-btn', 'aria-controls')).toBe('quick-settings');
+    expect(attr('menu-btn', 'aria-controls')).toBe('sidebar');
+    expect(attr('recent-toggle', 'aria-controls')).toBe('recent-body');
+    expect(attr('search', 'aria-keyshortcuts')).toBe('/');
+  });
+
+  it('announces links that open a new tab', () => {
     for (const a of Array.from(document.querySelectorAll('a[target="_blank"]'))) {
       expect(a.getAttribute('rel')).toBe('noopener noreferrer');
       expect(a.textContent).toContain('(opens in a new tab)');
@@ -63,10 +85,13 @@ describe('app.html (static) accessibility', () => {
     expect(document.querySelectorAll('script:not([src])')).toHaveLength(0);
     expect(document.querySelectorAll('[style]')).toHaveLength(0);
     expect(document.querySelectorAll('style')).toHaveLength(0);
-    const handlers = Array.from(document.querySelectorAll('*')).filter((el) => Array.from(el.attributes).some((a) => a.name.startsWith('on')));
+    const handlers = Array.from(document.querySelectorAll('*')).filter((el) =>
+      Array.from(el.attributes).some((a) => a.name.startsWith('on')),
+    );
     expect(handlers).toHaveLength(0);
     const external = Array.from(document.querySelectorAll('script[src], link[href]')).filter((el) =>
-      /^(https?:)?\/\//.test(el.getAttribute('src') ?? el.getAttribute('href') ?? ''));
+      /^(https?:)?\/\//.test(el.getAttribute('src') ?? el.getAttribute('href') ?? ''),
+    );
     expect(external).toHaveLength(0);
   });
 });
@@ -74,13 +99,19 @@ describe('app.html (static) accessibility', () => {
 describe('every workspace view has zero axe violations', () => {
   beforeAll(async () => {
     window.scrollTo = vi.fn() as never;
-    sessionStorage.setItem('lifebridge.cards.v1', JSON.stringify([{ id: 'req-123', createdAt: Date.now(), card: makeCard() }]));
+    sessionStorage.setItem(
+      'lifebridge.cards.v1',
+      JSON.stringify([{ id: 'req-123', createdAt: Date.now(), card: makeCard() }]),
+    );
     history.replaceState(null, '', '/app');
     const parsed = new DOMParser().parseFromString(APP_HTML, 'text/html');
     document.documentElement.lang = 'en';
     document.title = parsed.title;
     document.body.innerHTML = parsed.body.innerHTML;
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 500 })),
+    );
     await import('../../public/js/app.js');
   });
 

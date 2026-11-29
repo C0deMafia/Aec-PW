@@ -125,9 +125,7 @@ export const ModelOutputSchema = z.object({
     ),
   detectedLanguage: z.string().describe('Language(s) of the input, e.g. "Hindi + English".'),
   domain: z.enum(DOMAINS).describe('Best matching situation category.'),
-  severity: z
-    .enum(SEVERITIES)
-    .describe('critical = life threatening now; high = urgent within hours; moderate; low.'),
+  severity: z.enum(SEVERITIES).describe('critical = life threatening now; high = urgent within hours; moderate; low.'),
   summary: z.string().min(1).describe('2-3 sentence plain-language summary in the output language.'),
   facts: z.array(ModelFactSchema).describe('Up to 15 key structured facts.'),
   actions: z.array(ModelActionSchema).min(1).describe('Up to 8 actions ordered by priority, most urgent first.'),

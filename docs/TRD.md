@@ -28,52 +28,52 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 
 ```text
 /
-├── AGENT.md                     # doc-writing rules
-├── README.md                    # human/AI-evaluator entry point
-├── package.json
-├── tsconfig.json                # typecheck (src + tests)
+├── AGENT.md                     # doc-writing rules for these planning documents
+├── README.md                    # entry point: problem, solution, criteria mapping, run/test/deploy
+├── package.json                 # scripts: dev, build, check (format + lint + typecheck + test), cf:deploy
+├── tsconfig.json                # server + tests typecheck (allowJs so tests see real browser-module types)
 ├── tsconfig.build.json          # emit src → dist
-├── eslint.config.js
-├── vitest.config.ts
-├── Dockerfile
-├── .dockerignore / .gitignore / .env.example
-├── cloudbuild.yaml              # Cloud Build: test → image → Artifact Registry → Cloud Run
+├── tsconfig.frontend.json       # strict checkJs over public/js (JSDoc types)
+├── eslint.config.js             # typescript-eslint strict + complexity/size limits
+├── .prettierrc.json / .editorconfig
+├── vitest.config.ts             # coverage gates over src/** and public/js/**
+├── Dockerfile / cloudbuild.yaml # Cloud Run target
+├── wrangler.jsonc               # Cloudflare Workers target (assets, rate-limit bindings)
 ├── .github/workflows/ci.yml  .github/dependabot.yml
 ├── docs/  PRD.md MVP.md TRD.md PROCESS_FLOW.md openapi.yaml
 ├── src/
-│   ├── server.ts                # entry: loadConfig → createApp → listen; graceful shutdown
-│   ├── app.ts                   # createApp(deps): Express app factory (DI for tests)
+│   ├── server.ts                # Node entry (Cloud Run): loadConfig → createApp → listen; graceful shutdown
+│   ├── worker.ts                # Cloudflare entry: edge rate limits, /app/* → app.html, Express via nodejs_compat
+│   ├── app.ts                   # createApp(deps): Express app factory (dependency injection for tests)
 │   ├── config.ts                # loadConfig(env): zod-validated AppConfig
-│   ├── logger.ts                # createLogger(): structured JSON logger
-│   ├── errors.ts                # AppError class + error codes
-│   ├── middleware/
-│   │   ├── security.ts          # helmet CSP, permissions policy, rate limiters
-│   │   ├── requestId.ts         # X-Request-Id
-│   │   └── errorHandler.ts      # notFound + errorHandler → JSON error envelope
-│   ├── routes/
-│   │   ├── analyze.ts           # POST /api/analyze
-│   │   └── meta.ts              # GET /healthz, GET /api/config
-│   ├── services/
-│   │   ├── analyze.ts           # analyzeIntake(): cache → Gemini (retry) → verify → live check → card
-│   │   ├── gemini.ts            # GeminiAnalyzer interface + createGeminiAnalyzer(), parseLiveCheck()
-│   │   ├── prompt.ts            # SYSTEM_INSTRUCTION + buildUserParts()
-│   │   └── cache.ts             # LruCache<T> with TTL
-│   └── domain/
-│       ├── schema.ts            # zod: AnalyzeRequest, ModelOutput, ActionCard; modelOutputJsonSchema
-│       ├── contacts.ts          # verified Emergency Contact directory + resolveContacts()
-│       ├── fileSniff.ts         # matchesMagicBytes(): file content matches declared MIME
-│       ├── text.ts              # normalizeForMatch(), containsEvidence(), truncate()
-│       ├── verify.ts            # runVerification() → Verification Report + repaired output
-│       ├── actionCard.ts        # buildActionCard(): final response object, SMS text, maps links
-│       └── languages.ts         # supported output languages
+│   ├── edgeRateLimit.ts         # checkEdgeLimits(): Workers Rate Limiting bindings
+│   ├── logger.ts / errors.ts    # structured JSON logs; AppError + error envelope
+│   ├── middleware/              # security (helmet CSP, rate limiters), requestId, errorHandler
+│   ├── routes/                  # analyze (POST /api/analyze), meta (GET /api/config)
+│   ├── services/                # analyze (orchestration), gemini (SDK + failover), prompt, cache (LRU)
+│   ├── domain/
+│   │   ├── schema.ts            # zod: AnalyzeRequest, ModelOutput, ActionCard types; Gemini JSON schema
+│   │   ├── verify.ts            # runVerification(): pipeline of small checks → Verification Report
+│   │   ├── guards.ts            # phone-number, dosage and prompt-injection guards
+│   │   ├── escalation.ts        # critical escalation ("call emergency services first")
+│   │   ├── contacts.ts          # verified Emergency Contact directory (single source of truth)
+│   │   ├── actionCard.ts        # buildActionCard(): SMS text, maps links, limits
+│   │   ├── text.ts / fileSniff.ts / languages.ts
+│   └── types/cloudflare-node.d.ts
 ├── public/
-│   ├── index.html
-│   ├── css/styles.css
-│   └── js/ app.js render.js recorder.js files.js samples.js
+│   ├── index.html  app.html  _headers  favicon.svg  fonts/
+│   ├── css/  fonts.css landing.css app.css
+│   └── js/
+│       ├── app.js               # workspace bootstrap only
+│       ├── app/                 # api, config, elements, status, settings, sidebar, pages, cards, composer, attachments, voice
+│       ├── render/              # card, summary, parts, labels, icons, directory, plain-text (pure DOM builders)
+│       ├── pages/               # store (session cards), views, sample-cards
+│       ├── landing.js  landing/ # tabs, hero, shaders;  clouds.js (WebGL sky)
+│       ├── router.js            # History API routes for /app/*
+│       ├── dom.js  safe.js  types.js  files.js  recorder.js  samples.js
 └── tests/
-    ├── unit/*.test.ts
-    ├── integration/*.test.ts
-    └── frontend/*.test.ts       # jsdom environment
+    ├── unit/  integration/  helpers/
+    └── frontend/                # jsdom tests, axe scans of both pages, contrast tokens, router
 ```
 
 ## CONFIGURATION (env vars)
@@ -264,7 +264,7 @@ Missing service for a country falls back to that country's `general_emergency`.
 
 - `tests/unit`: schema, text, contacts, verify, actionCard, cache, prompt, config.
 - `tests/integration`: supertest against `createApp()` with fake `GeminiAnalyzer`: success, cache hit, validation errors, 413, 429, 503 no key, 502 bad output (with retry), 504 timeout, security headers, static files, healthz, 404.
-- `tests/frontend`: jsdom tests for `public/js/render.js` (renders card, no HTML injection, ARIA attributes) and `axe-core` scan of `public/index.html` asserting zero violations.
+- `tests/frontend`: jsdom tests for `public/js/render/*` (renders card, no HTML injection, ARIA attributes), app controllers, router and pages, plus `axe-core` scans of `public/index.html`, `public/app.html` and every workspace view asserting zero violations.
 - CI also builds the Docker image and smoke-tests `GET /healthz`.
 - Coverage thresholds (vitest): lines 85, functions 85, branches 75, statements 85 on `src/**` and `public/js/**` (entry points `src/server.ts`, `src/worker.ts` excluded).
 

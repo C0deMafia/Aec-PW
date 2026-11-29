@@ -154,14 +154,8 @@ describe('ModelOutputSchema', () => {
     ['unknown service', { services: ['pizza'] }],
     ['confidence > 1', { facts: [{ label: 'a', value: 'b', evidence: 'c', confidence: 1.5 }] }],
     ['confidence < 0', { facts: [{ label: 'a', value: 'b', evidence: 'c', confidence: -0.1 }] }],
-    [
-      'unknown actor',
-      { actions: [{ instruction: 'go', actor: 'robot', timeframe: 'immediately', rationale: 'r' }] },
-    ],
-    [
-      'unknown timeframe',
-      { actions: [{ instruction: 'go', actor: 'caller', timeframe: 'someday', rationale: 'r' }] },
-    ],
+    ['unknown actor', { actions: [{ instruction: 'go', actor: 'robot', timeframe: 'immediately', rationale: 'r' }] }],
+    ['unknown timeframe', { actions: [{ instruction: 'go', actor: 'caller', timeframe: 'someday', rationale: 'r' }] }],
   ])('rejects %s', (_name, override) => {
     expect(ModelOutputSchema.safeParse({ ...validModelOutput(), ...override }).success).toBe(false);
   });

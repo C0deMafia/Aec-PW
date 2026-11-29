@@ -1,22 +1,18 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { DIRECTORY as SERVER_DIRECTORY, SERVICE_LABELS as SERVER_LABELS } from '../../src/domain/contacts.js';
+import { listCountries } from '../../src/domain/contacts.js';
+import { renderActionCard, renderEmergencyFallback } from '../../public/js/render/card.js';
+import { directoryFor, generalContact } from '../../public/js/render/directory.js';
 import {
-  DIRECTORY,
-  SERVICE_LABELS,
-  buildPlainText,
-  directoryFor,
   formatActor,
   formatDomain,
   formatTimeframe,
-  renderActionCard,
-  renderEmergencyFallback,
-  renderSkeleton,
-  renderSummaryCard,
-  safeHttpUrl,
-  safeTel,
+  severityClass,
   severityLabel,
-} from '../../public/js/render.js';
+} from '../../public/js/render/labels.js';
+import { buildPlainText } from '../../public/js/render/plain-text.js';
+import { renderSummaryCard } from '../../public/js/render/summary.js';
+import { safeHttpUrl, safeTel } from '../../public/js/safe.js';
 import { makeCard } from './fixtures.js';
 
 const XSS = '<img src=x onerror=alert(1)>';
@@ -32,6 +28,8 @@ describe('label helpers', () => {
     expect(severityLabel('critical')).toBe('Critical');
     expect(severityLabel('low')).toBe('Low');
     expect(severityLabel('constructor')).toBe('Unknown');
+    expect(severityClass('high')).toBe('sev-high');
+    expect(severityClass('toString')).toBe('sev-unknown');
     expect(formatTimeframe('within_1_hour')).toBe('Within 1 hour');
     expect(formatTimeframe('bogus')).toBe('When possible');
     expect(formatActor('bystander')).toBe('Bystander');
@@ -81,7 +79,9 @@ describe('renderActionCard', () => {
     expect(root.querySelectorAll('.fact')).toHaveLength(3);
     expect(root.querySelectorAll('details')).toHaveLength(2);
     expect(root.querySelector('.disclaimer')?.textContent).toContain('not a substitute');
-    expect(root.querySelector('.card-meta')?.textContent).toBe('Model gemini-flash-latest · Fresh result · 2140 ms · Ref req-123');
+    expect(root.querySelector('.card-meta')?.textContent).toBe(
+      'Model gemini-flash-latest · Fresh result · 2140 ms · Ref req-123',
+    );
   });
 
   it('can render the title as the page h1 with h2 sections', () => {
@@ -226,38 +226,53 @@ describe('buildPlainText', () => {
     expect(text).toContain('not a substitute');
     expect(text).not.toContain('<');
   });
+
+  it('skips empty sections of a sparse card', () => {
+    const sparse = { ...makeCard(), contacts: [], actions: [], redFlags: [], missingInformation: [], disclaimer: '' };
+    expect(buildPlainText(sparse)).toBe(`Road accident. Severity: Critical.\n${makeCard().summary}`);
+  });
 });
 
-describe('fallback and skeleton', () => {
+describe('emergency fallback', () => {
   it('renders the country emergency number when the AI is unavailable', () => {
     const el = renderEmergencyFallback({ name: 'United States', emergency: '911' }, 'AI unavailable.');
     expect(el.querySelector('#card-title')?.textContent).toBe('Emergency number for United States');
     expect(el.querySelector('#card-title')?.tagName).toBe('H3');
-    expect(renderEmergencyFallback({ name: 'X', emergency: '1' }, 'm', document, { level: 2 }).querySelector('h2')).not.toBeNull();
+    expect(
+      renderEmergencyFallback({ name: 'X', emergency: '1' }, 'm', document, { level: 2 }).querySelector('h2'),
+    ).not.toBeNull();
     expect(el.querySelector('a')?.getAttribute('href')).toBe('tel:911');
     expect(el.querySelector('a')?.textContent).toContain('Call 911');
   });
-
-  it('hides the skeleton from assistive technology', () => {
-    expect(renderSkeleton().getAttribute('aria-hidden')).toBe('true');
-  });
 });
 
-describe('verified directory mirror', () => {
-  it('matches the server directory exactly (numbers, order and labels)', () => {
-    expect(Object.keys(DIRECTORY)).toEqual(Object.keys(SERVER_DIRECTORY));
-    for (const [code, info] of Object.entries(SERVER_DIRECTORY)) {
-      expect(DIRECTORY[code]).toEqual(Object.entries(info.numbers));
+describe('verified directory (from GET /api/config)', () => {
+  it('uses the server directory as is, general emergency number first', () => {
+    for (const country of listCountries()) {
+      const contacts = directoryFor(country);
+      expect(contacts).toEqual(country.contacts);
+      expect(contacts[0]).toEqual(generalContact(country));
     }
-    expect(SERVICE_LABELS).toEqual(SERVER_LABELS);
+    const india = listCountries().find((c) => c.code === 'IN');
+    expect(india && directoryFor(india).map((c) => c.number)).toEqual([
+      '112',
+      '108',
+      '100',
+      '101',
+      '1078',
+      '1098',
+      '181',
+    ]);
   });
 
-  it('uses the full list only when the general number agrees with /api/config', () => {
-    expect(directoryFor({ code: 'IN', emergency: '112' }).map((c) => c.number)).toEqual(['112', '108', '100', '101', '1078', '1098', '181']);
-    expect(directoryFor({ code: 'IN', emergency: '999' })).toEqual([
+  it('falls back to the general number when the directory is missing or unsafe', () => {
+    const only999 = [
       { service: 'general_emergency', label: 'Emergency (all services)', number: '999', tel: 'tel:999' },
-    ]);
-    expect(directoryFor({ code: '__proto__', emergency: '911' })).toHaveLength(1);
+    ];
+    expect(directoryFor({ emergency: '999' })).toEqual(only999);
+    expect(directoryFor({ emergency: '999', contacts: [] })).toEqual(only999);
+    const unsafe = [{ service: 'police' as const, label: 'Police', number: '1', tel: 'javascript:alert(1)' }];
+    expect(directoryFor({ emergency: '999', contacts: unsafe })).toEqual(only999);
   });
 });
 
@@ -268,10 +283,21 @@ describe('renderSummaryCard', () => {
     expect(el.querySelector('#summary-title')?.textContent).toBe('Road accident');
     expect(el.querySelector('.sev-pill')?.textContent).toBe('Critical severity');
     expect(el.querySelector('.pc-sub')?.textContent).toBe('Severity: Critical · Needs human review');
-    expect(Array.from(el.querySelectorAll('.pc-stat')).map((s) => s.textContent)).toEqual(['Facts3', 'Actions3', 'Grounding67%']);
-    expect(Array.from(el.querySelectorAll('a.pc-row')).map((a) => a.getAttribute('href'))).toEqual(['tel:112', 'tel:108']);
-    expect(Array.from(el.querySelectorAll('.pc-tags li')).map((l) => l.textContent)).toEqual(['Emergency (all services)', 'Ambulance']);
-    for (const id of ['copy-btn', 'download-btn', 'speak-btn', 'print-btn']) expect(el.querySelector(`#${id}`)?.tagName).toBe('BUTTON');
+    expect(Array.from(el.querySelectorAll('.pc-stat')).map((s) => s.textContent)).toEqual([
+      'Facts3',
+      'Actions3',
+      'Grounding67%',
+    ]);
+    expect(Array.from(el.querySelectorAll('a.pc-row')).map((a) => a.getAttribute('href'))).toEqual([
+      'tel:112',
+      'tel:108',
+    ]);
+    expect(Array.from(el.querySelectorAll('.pc-tags li')).map((l) => l.textContent)).toEqual([
+      'Emergency (all services)',
+      'Ambulance',
+    ]);
+    for (const id of ['copy-btn', 'download-btn', 'speak-btn', 'print-btn'])
+      expect(el.querySelector(`#${id}`)?.tagName).toBe('BUTTON');
     expect(el.querySelector('#speak-btn')?.getAttribute('aria-pressed')).toBe('false');
     expect(el.textContent).toContain('Detected language: Hindi + English');
     expect(el.textContent).toContain('Corroborated by live web sources');
@@ -280,7 +306,11 @@ describe('renderSummaryCard', () => {
 
   it('handles verified, unknown and sparse cards safely', () => {
     const verified = renderSummaryCard(
-      makeCard({ severity: 'low', domain: 'fire', verification: { status: 'verified', groundingScore: 1, checks: [] } }),
+      makeCard({
+        severity: 'low',
+        domain: 'fire',
+        verification: { status: 'verified', groundingScore: 1, checks: [] },
+      }),
     );
     expect(verified.className).toBe('profile-card sev-low');
     expect(verified.textContent).toContain('Verified');

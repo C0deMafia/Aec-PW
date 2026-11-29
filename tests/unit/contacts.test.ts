@@ -76,8 +76,15 @@ describe('listCountries', () => {
   it('lists every supported country with its general emergency number', () => {
     const countries = listCountries();
     expect(countries.map((c) => c.code)).toEqual([...COUNTRY_CODES]);
-    expect(countries).toContainEqual({ code: 'IN', name: 'India', emergency: '112' });
-    expect(countries).toContainEqual({ code: 'US', name: 'United States', emergency: '911' });
+    expect(countries).toContainEqual(expect.objectContaining({ code: 'IN', name: 'India', emergency: '112' }));
+    expect(countries).toContainEqual(expect.objectContaining({ code: 'US', name: 'United States', emergency: '911' }));
+  });
+
+  it('includes the full, de-duplicated verified directory for each country', () => {
+    const byCode = Object.fromEntries(listCountries().map((c) => [c.code, c.contacts.map((x) => x.number)]));
+    expect(byCode.IN).toEqual(['112', '108', '100', '101', '1078', '1098', '181']);
+    expect(byCode.US).toEqual(['911']);
+    expect(byCode.EU).toEqual(['112', '116111']);
   });
 
   it('has a directory entry for every listed country', () => {

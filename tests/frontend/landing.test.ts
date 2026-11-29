@@ -4,17 +4,10 @@ import { resolve } from 'node:path';
 import axe from 'axe-core';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEFAULT_INTERVAL,
-  heroHeight,
-  heroProgress,
-  initHero,
-  initLanding,
-  initReveal,
-  initTabs,
-  syncNav,
-} from '../../public/js/landing.js';
-import type { TabsController } from '../../public/js/landing.js';
+import { initLanding, syncNav } from '../../public/js/landing.js';
+import { heroHeight, heroProgress, initHero, initReveal } from '../../public/js/landing/hero.js';
+import { DEFAULT_INTERVAL, initTabs } from '../../public/js/landing/tabs.js';
+import type { TabsController } from '../../public/js/landing/tabs.js';
 
 const LANDING_HTML = readFileSync(resolve(process.cwd(), 'public/index.html'), 'utf8');
 const LANDING_CSS = readFileSync(resolve(process.cwd(), 'public/css/landing.css'), 'utf8');
@@ -47,7 +40,8 @@ const visiblePanels = (): string[] =>
   Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'))
     .filter((p) => !p.hidden)
     .map((p) => p.id);
-const activeScene = (): string | undefined => document.querySelector<HTMLElement>('[data-scene-key].is-active')?.dataset.sceneKey;
+const activeScene = (): string | undefined =>
+  document.querySelector<HTMLElement>('[data-scene-key].is-active')?.dataset.sceneKey;
 const key = (target: Element, name: string): boolean =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 
@@ -119,7 +113,7 @@ describe('landing page markup', () => {
     const block = LANDING_CSS.slice(LANDING_CSS.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(block).toMatch(/animation: none !important/);
     expect(block).toMatch(/transition: none !important/);
-    expect(block).toMatch(/\.hero-frame \{ position: static; \}/);
+    expect(block).toMatch(/\.hero-frame\s*\{\s*position: static;\s*\}/);
   });
 });
 
@@ -143,7 +137,8 @@ describe('pure helpers', () => {
   it('syncNav marks exactly one link as current and falls back to Overview', () => {
     loadLanding();
     const nav = $('[data-nav-root]');
-    const current = () => Array.from(nav.querySelectorAll('[aria-current="true"]')).map((a) => a.getAttribute('data-nav'));
+    const current = () =>
+      Array.from(nav.querySelectorAll('[aria-current="true"]')).map((a) => a.getAttribute('data-nav'));
     syncNav(nav, 'verify');
     expect(current()).toEqual(['verify']);
     syncNav(nav, 'unknown');
@@ -301,7 +296,8 @@ describe('initTabs', () => {
 
   it('tolerates tabs without panels or progress bars', () => {
     const host = document.createElement('div');
-    host.innerHTML = '<button role="tab" data-key="a" aria-selected="false"></button><button role="tab" data-key="b"></button>';
+    host.innerHTML =
+      '<button role="tab" data-key="a" aria-selected="false"></button><button role="tab" data-key="b"></button>';
     const c = initTabs(host, { reducedMotion: true });
     expect(c?.key).toBe('a');
     c?.select(1);
@@ -364,7 +360,7 @@ describe('initHero', () => {
     setSlotHeight(slot, 788);
     const win = fakeWindow();
     const onCondense = vi.fn();
-    const ctrl = initHero(slot, { win: win as unknown as Window, onCondense });
+    const ctrl = initHero(slot, { win: win as unknown as Window & typeof globalThis, onCondense });
     expect(hero.style.height).toBe('760px');
     expect(ctrl?.condensed).toBe(false);
 
@@ -410,7 +406,7 @@ describe('initReveal', () => {
   it('reveals immediately without IntersectionObserver or with reduced motion', () => {
     const a = document.createElement('div');
     const b = document.createElement('div');
-    expect(initReveal([a], { win: {} as Window })).toBeNull();
+    expect(initReveal([a], { win: {} as unknown as Window & typeof globalThis })).toBeNull();
     expect(initReveal([b], { reducedMotion: true })).toBeNull();
     expect(a.classList.contains('is-visible') && b.classList.contains('is-visible')).toBe(true);
   });
@@ -428,7 +424,7 @@ describe('initReveal', () => {
     }
     const el = document.createElement('div');
     const other = document.createElement('div');
-    initReveal([el, other], { win: { IntersectionObserver: FakeIO } as unknown as Window });
+    initReveal([el, other], { win: { IntersectionObserver: FakeIO } as unknown as Window & typeof globalThis });
     expect(observe).toHaveBeenCalledTimes(2);
     callback([
       { isIntersecting: false, target: other },
@@ -456,7 +452,7 @@ describe('initLanding', () => {
     const slot = $('[data-hero-slot]');
     setSlotHeight(slot, 788);
     const win = Object.assign(fakeWindow(), { matchMedia: stubMatchMedia(false) });
-    const page = initLanding(document, win as unknown as Window, { mount });
+    const page = initLanding(document, win as unknown as Window & typeof globalThis, { mount });
 
     expect(document.documentElement.classList.contains('js')).toBe(true);
     expect(page.reducedMotion).toBe(false);
@@ -467,9 +463,9 @@ describe('initLanding', () => {
       'sky',
       'rock',
     ]);
-    expect(Array.from(document.querySelectorAll('[data-reveal]')).every((el) => el.classList.contains('is-visible'))).toBe(
-      true,
-    );
+    expect(
+      Array.from(document.querySelectorAll('[data-reveal]')).every((el) => el.classList.contains('is-visible')),
+    ).toBe(true);
 
     // Nav icon links select the matching feature tab.
     $('a[data-tab="live"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -495,7 +491,7 @@ describe('initLanding', () => {
 
   it('respects prefers-reduced-motion via matchMedia', () => {
     const win = Object.assign(fakeWindow(), { matchMedia: stubMatchMedia(true) });
-    const page = initLanding(document, win as unknown as Window, { mount: () => () => {} });
+    const page = initLanding(document, win as unknown as Window & typeof globalThis, { mount: () => () => {} });
     expect(page.reducedMotion).toBe(true);
     expect(page.hero).toBeNull();
     expect(page.tabs?.playing).toBe(false);
@@ -506,7 +502,7 @@ describe('initLanding', () => {
 
   it('copes with an empty document and no matchMedia', () => {
     document.body.innerHTML = '';
-    const page = initLanding(document, {} as Window, { mount: () => () => {} });
+    const page = initLanding(document, {} as unknown as Window & typeof globalThis, { mount: () => () => {} });
     expect(page.tabs).toBeNull();
     expect(page.hero).toBeNull();
     page.destroy();

@@ -54,23 +54,35 @@ export function safeHttpUrl(raw: string | undefined): string | undefined {
   }
 }
 
-/** Parses the grounded reply. Sources come only from grounding metadata, never from model text. */
-export function parseLiveCheck(text: string | undefined, chunks: readonly GroundingChunkLike[] | undefined): LiveCheckResult {
-  const body = (text ?? '').trim();
-  const match = STATUS_RE.exec(body);
-  const status = match?.[1] === undefined ? 'inconclusive' : (match[1].toLowerCase() as LiveCheckResult['status']);
-  const note = truncate(body.replace(STATUS_RE, '').trim(), 400) || 'No explanation returned.';
+/** Maximum length of the live-check explanation shown to the user. */
+const MAX_NOTE_CHARS = 400;
+/** Maximum length of a source title. */
+const MAX_SOURCE_TITLE_CHARS = 120;
 
-  const seen = new Set<string>();
+/** De-duplicated http(s) sources from grounding metadata, at most {@link MAX_SOURCES}. */
+export function groundingSources(chunks: readonly GroundingChunkLike[] | undefined): LiveCheckSource[] {
   const sources: LiveCheckSource[] = [];
+  const seen = new Set<string>();
   for (const chunk of chunks ?? []) {
     const url = safeHttpUrl(chunk.web?.uri);
     if (url === undefined || seen.has(url)) continue;
     seen.add(url);
-    sources.push({ title: truncate(chunk.web?.title ?? new URL(url).hostname, 120), url });
+    sources.push({ title: truncate(chunk.web?.title ?? new URL(url).hostname, MAX_SOURCE_TITLE_CHARS), url });
     if (sources.length >= MAX_SOURCES) break;
   }
-  return { status, note, sources };
+  return sources;
+}
+
+/** Parses the grounded reply. Sources come only from grounding metadata, never from model text. */
+export function parseLiveCheck(
+  text: string | undefined,
+  chunks: readonly GroundingChunkLike[] | undefined,
+): LiveCheckResult {
+  const body = (text ?? '').trim();
+  const match = STATUS_RE.exec(body)?.[1];
+  const status = match === undefined ? 'inconclusive' : (match.toLowerCase() as LiveCheckResult['status']);
+  const note = truncate(body.replace(STATUS_RE, '').trim(), MAX_NOTE_CHARS) || 'No explanation returned.';
+  return { status, note, sources: groundingSources(chunks) };
 }
 
 /** Parses the structured call text into JSON, tolerating a stray Markdown fence. */
@@ -112,7 +124,9 @@ export async function withModelFailover<T>(
     // hands over to the next instead of consuming the whole request budget.
     const isLast = i === models.length - 1;
     const attemptSignal =
-      attemptTimeoutMs === undefined || isLast ? signal : AbortSignal.any([signal, AbortSignal.timeout(attemptTimeoutMs)]);
+      attemptTimeoutMs === undefined || isLast
+        ? signal
+        : AbortSignal.any([signal, AbortSignal.timeout(attemptTimeoutMs)]);
     try {
       return await fn(model, attemptSignal);
     } catch (err) {

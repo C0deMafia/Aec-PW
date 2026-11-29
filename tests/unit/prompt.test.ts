@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { languageName } from '../../src/domain/languages.js';
-import { buildLiveCheckPrompt, buildUserParts, neutralizeDelimiters, SYSTEM_INSTRUCTION } from '../../src/services/prompt.js';
+import {
+  buildLiveCheckPrompt,
+  buildUserParts,
+  neutralizeDelimiters,
+  SYSTEM_INSTRUCTION,
+} from '../../src/services/prompt.js';
 import { PDF_B64, PNG_B64 } from '../helpers/fixtures.js';
 
 const files = [

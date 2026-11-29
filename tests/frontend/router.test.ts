@@ -39,7 +39,8 @@ describe('isInternalLink', () => {
 
   it('leaves modified, secondary, external and opted-out clicks to the browser', () => {
     const a = link({ href: '/app/cards', 'data-link': '' });
-    for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) expect(isInternalLink(click({ [mod]: true }), a, origin)).toBe(false);
+    for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'])
+      expect(isInternalLink(click({ [mod]: true }), a, origin)).toBe(false);
     expect(isInternalLink(click({ button: 1 }), a, origin)).toBe(false);
     expect(isInternalLink(click(), null, origin)).toBe(false);
     expect(isInternalLink(click(), link({ href: '/app/cards' }), origin)).toBe(false);
@@ -59,7 +60,8 @@ describe('createRouter', () => {
   beforeEach(() => {
     window.scrollTo = vi.fn() as never;
     history.replaceState(null, '', '/app');
-    document.body.innerHTML = '<h1 tabindex="-1">Page</h1><a id="cards" href="/app/cards" data-link>Cards</a><a id="ext" href="/app/cards">Plain</a>';
+    document.body.innerHTML =
+      '<h1 tabindex="-1">Page</h1><a id="cards" href="/app/cards" data-link>Cards</a><a id="ext" href="/app/cards">Plain</a>';
     heading = document.querySelector('h1') as HTMLHeadingElement;
   });
   afterEach(() => vi.restoreAllMocks());

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_RECORDING_MS, isRecordingSupported, startRecording } from '../../public/js/recorder.js';
+import { audioExtension, clock } from '../../public/js/app/voice.js';
 import { FakeMediaRecorder, cleanNavigator, installFakeMic } from './fakes.js';
 
 describe('recorder.js', () => {
@@ -62,5 +63,20 @@ describe('recorder.js', () => {
       throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
     });
     await expect(startRecording()).rejects.toMatchObject({ name: 'NotAllowedError' });
+  });
+});
+
+describe('voice note helpers', () => {
+  it('formats elapsed time as m:ss', () => {
+    expect(clock(0)).toBe('0:00');
+    expect(clock(65_400)).toBe('1:05');
+    expect(clock(MAX_RECORDING_MS)).toBe('2:00');
+  });
+
+  it('names the file after the recorded audio type', () => {
+    expect(audioExtension('audio/mp4')).toBe('m4a');
+    expect(audioExtension('audio/ogg')).toBe('ogg');
+    expect(audioExtension('audio/webm')).toBe('webm');
+    expect(audioExtension('')).toBe('webm');
   });
 });

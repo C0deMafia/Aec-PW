@@ -2,6 +2,8 @@
 
 **LifeBridge** is a Gemini-powered web app that acts as a universal bridge between human intent and emergency systems. It takes unstructured real-world input — a panicked voice note, a photo of a prescription, a scanned lab report, a forwarded flood alert, mixed-language text — and instantly converts it into a **structured, verified Action Card**: severity, prioritized actions, evidence-backed facts, verified emergency contacts, and a shareable SMS summary.
 
+**Live demo:** https://lifebridge.dronzer2code.workers.dev · **Workspace:** [/app](https://lifebridge.dronzer2code.workers.dev/app)
+
 > Built for **Hack2skill PromptWars x Hoollow**. Challenge: *"Build a Gemini-powered App that solves for societal benefit by acting as a universal bridge between human intent and complex systems … converts [messy inputs] into structured, verified, and life-saving actions."*
 
 ---
@@ -18,7 +20,7 @@ In a crisis, information is messy. Responders, hospitals and caregivers need str
 | 2. **Structure** | Gemini (multimodal) returns JSON constrained by a schema generated from zod | `src/services/gemini.ts`, `src/domain/schema.ts` |
 | 3. **Verify** | Deterministic Verification Engine: evidence grounding, confidence, phone number guard, dosage guard, critical escalation, prompt-injection check | `src/domain/verify.ts` |
 | 4. **Cross-check** (optional) | Gemini with **Google Search grounding** checks key claims against live public sources | `src/services/gemini.ts` |
-| 5. **Act** | Action Card: `tel:` buttons from a verified directory, ordered actions, read aloud, SMS text, JSON, print, Google Maps links | `src/domain/actionCard.ts`, `public/js/render.js` |
+| 5. **Act** | Action Card: `tel:` buttons from a verified directory, ordered actions, read aloud, SMS text, JSON, print, Google Maps links | `src/domain/actionCard.ts`, `public/js/render/` |
 
 **Key design decision:** the AI never supplies emergency phone numbers. It names the *services* it needs and the server resolves them from a reviewed directory (`src/domain/contacts.ts`). Any phone number the model writes that is not in the directory is redacted.
 
@@ -46,7 +48,8 @@ flowchart LR
 - Per-IP rate limiting on `/api/*`; JSON body limit; zod `.strict()` validation; MIME allow-list, 5 MB per file, **magic-byte sniffing** (`src/domain/fileSniff.ts`).
 - Prompt-injection defence: untrusted input delimited, system instruction forbids following it, heuristic detector flags it for review.
 - Output safety: model text is rendered only via `textContent`; links are http(s)-only; unverified phone numbers and medication doses are removed.
-- Secrets: `GEMINI_API_KEY` stays server-side (Secret Manager on Cloud Run). No database, no cookies, no Intake content in logs.
+- Secrets: `GEMINI_API_KEY` stays server-side (a Worker secret on Cloudflare; Secret Manager on Cloud Run). No database, no cookies, no Intake content in logs.
+- Rate limits without accounts: Cloudflare Workers Rate Limiting (6 Action Cards/min per IP, 60/min per service) plus in-app per-IP limits.
 - Container runs as non-root `node`. `npm audit` runs in CI. Dependabot is enabled.
 
 ### Efficiency
@@ -68,22 +71,26 @@ flowchart LR
 - `prefers-reduced-motion`, dark mode, print stylesheet, **read aloud** (speech synthesis), 14 output languages, and the `lang` attribute set on the card.
 
 ### Code quality
-- TypeScript `strict` + `noUncheckedIndexedAccess`, ESLint (typescript-eslint strict).
-- Small single-purpose modules: pure domain logic (`src/domain`), I/O services (`src/services`), HTTP layer (`src/routes`, `src/middleware`).
+- TypeScript `strict` + `noUncheckedIndexedAccess` on the server; the browser code is type-checked too (`// @ts-check` + JSDoc, `tsconfig.frontend.json`).
+- ESLint (typescript-eslint strict) with complexity, depth, parameter and file-size limits; Prettier + `.editorconfig`; `npm run check` runs format, lint, both type checks and tests in CI.
+- Small single-purpose modules: pure domain logic (`src/domain`: `verify`, `guards`, `escalation`, `contacts`, ...), I/O services (`src/services`), HTTP layer (`src/routes`, `src/middleware`), and two runtime entry points (`src/server.ts`, `src/worker.ts`) sharing one `createApp()`.
+- One source of truth for data: the emergency directory and upload limits live on the server and reach the browser through `GET /api/config`.
 - One schema source of truth: the zod schema validates requests and model output *and* generates the Gemini response schema.
 - Typed error codes with a single JSON error envelope. Structured logging.
 
 ## Google services used
 
-| Service | Use |
-|---|---|
-| **Gemini API** (`@google/genai`) | Multimodal understanding of text, audio, images and PDFs, with structured JSON output |
-| **Grounding with Google Search** | Live cross-check of claims (weather, floods, news) with cited sources |
-| **Cloud Run** | Serverless hosting of the container |
-| **Cloud Build + Artifact Registry** | `cloudbuild.yaml` CI/CD pipeline |
-| **Secret Manager** | `GEMINI_API_KEY` injection |
-| **Cloud Logging** | Structured JSON logs with `severity` |
-| **Google Maps URLs** | "Nearest hospital / police / fire station" links |
+| Service | Use | Status |
+|---|---|---|
+| **Gemini API** (`@google/genai`) | Multimodal understanding of text, audio, images and PDFs, with structured JSON output; model failover `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite` → `gemini-2.5-flash` | Live |
+| **Grounding with Google Search** | Live cross-check of claims (weather, floods, news) with cited sources | Live |
+| **Google Maps URLs** | "Nearest hospital / police / fire station" links | Live |
+| **Cloud Run** | Container hosting (`Dockerfile`, non-root, `/healthz`) | Supported target |
+| **Cloud Build + Artifact Registry** | `cloudbuild.yaml` test → build → deploy pipeline | Supported target |
+| **Secret Manager** | `GEMINI_API_KEY` injection on Cloud Run | Supported target |
+| **Cloud Logging** | Structured JSON logs with `severity` (the same format Cloud Run ingests) | Supported target |
+
+The live demo runs on Cloudflare Workers (free tier); the identical app is packaged for Cloud Run.
 
 ## Run locally
 

@@ -75,10 +75,23 @@ export function resolveContacts(country: CountryCode, services: readonly Service
   return contacts;
 }
 
-export function listCountries(): { code: CountryCode; name: string; emergency: string }[] {
+/** Public view of one country's verified directory (served by `GET /api/config`). */
+export interface CountrySummary {
+  code: CountryCode;
+  name: string;
+  emergency: string;
+  contacts: EmergencyContact[];
+}
+
+/**
+ * Every country with its full verified directory, so the browser never keeps
+ * its own copy of the numbers (single source of truth: `DIRECTORY`).
+ */
+export function listCountries(): CountrySummary[] {
   return COUNTRY_CODES.map((code) => ({
     code,
     name: DIRECTORY[code].name,
     emergency: DIRECTORY[code].numbers.general_emergency,
+    contacts: resolveContacts(code, Object.keys(SERVICE_LABELS) as Service[]),
   }));
 }

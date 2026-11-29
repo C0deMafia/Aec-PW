@@ -1,17 +1,28 @@
+// @ts-check
 /**
  * One-click sample Intakes used to demo LifeBridge without personal data.
  * All people, places and messages below are fictional.
- *
- * @typedef {object} SampleIntake
- * @property {string} id Stable identifier.
- * @property {string} title Short button label.
- * @property {string} description One-line explanation shown on the samples page.
- * @property {('text' | 'photo' | 'voice' | 'live')[]} inputs Input types the sample exercises.
- * @property {string} icon Icon name from render.js.
- * @property {string} text Messy Intake text exactly as a user might type or paste it.
- * @property {boolean} [liveCheck] Whether the sample should enable the live web cross-check.
- * @property {{ name: string, lines: string[] }} [image] Fictional document drawn at runtime and attached as a PNG.
  */
+
+/** @typedef {import('./types.js').SampleIntake} SampleIntake */
+
+/** Layout of the generated "handwritten" sample document, in canvas pixels. */
+const SHEET = Object.freeze({
+  width: 900,
+  lineHeight: 64,
+  /** Space above the first line plus the bottom margin. */
+  padding: 120,
+  firstRuleY: 110,
+  firstTextY: 100,
+  ruleInset: 40,
+  textX: 60,
+  /** Every other line shifts right by this much, like real handwriting. */
+  stagger: 6,
+  /** Slight per-line rotation (radians) for a hand-written wobble. */
+  wobble: 0.012,
+});
+const COLORS = Object.freeze({ paper: '#fbf8ef', rule: '#c9d7e6', ink: '#1d3a8a' });
+const HANDWRITING_FONT = 'italic 34px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
 
 /** @type {readonly SampleIntake[]} */
 export const SAMPLES = Object.freeze([
@@ -114,26 +125,28 @@ export const SAMPLES = Object.freeze([
  * @returns {Promise<Blob | null>} null when the browser cannot draw on a canvas.
  */
 export function drawSampleImage(lines, doc = document) {
-  const width = 900;
-  const lineHeight = 64;
-  const canvas = Object.assign(doc.createElement('canvas'), { width, height: 120 + lines.length * lineHeight });
+  const { width, lineHeight } = SHEET;
+  const canvas = Object.assign(doc.createElement('canvas'), {
+    width,
+    height: SHEET.padding + lines.length * lineHeight,
+  });
   const ctx = canvas.getContext('2d');
   if (!ctx) return Promise.resolve(null);
-  ctx.fillStyle = '#fbf8ef'; // paper
+  ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, width, canvas.height);
-  ctx.strokeStyle = '#c9d7e6'; // ruled lines
-  for (let y = 110; y < canvas.height; y += lineHeight) {
+  ctx.strokeStyle = COLORS.rule;
+  for (let y = SHEET.firstRuleY; y < canvas.height; y += lineHeight) {
     ctx.beginPath();
-    ctx.moveTo(40, y);
-    ctx.lineTo(width - 40, y);
+    ctx.moveTo(SHEET.ruleInset, y);
+    ctx.lineTo(width - SHEET.ruleInset, y);
     ctx.stroke();
   }
-  ctx.fillStyle = '#1d3a8a'; // ballpoint ink
-  ctx.font = 'italic 34px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+  ctx.fillStyle = COLORS.ink;
+  ctx.font = HANDWRITING_FONT;
   lines.forEach((line, n) => {
     ctx.save();
-    ctx.translate(60 + (n % 2) * 6, 100 + n * lineHeight);
-    ctx.rotate(((n % 3) - 1) * 0.012); // slight hand-written wobble
+    ctx.translate(SHEET.textX + (n % 2) * SHEET.stagger, SHEET.firstTextY + n * lineHeight);
+    ctx.rotate(((n % 3) - 1) * SHEET.wobble);
     ctx.fillText(line, 0, 0);
     ctx.restore();
   });

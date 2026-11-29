@@ -186,9 +186,7 @@ describe('createGeminiAnalyzer', () => {
   it('liveCheck() enables Google Search grounding and parses grounding metadata', async () => {
     sdk.generateContent.mockResolvedValue({
       text: 'STATUS: CONTRADICTED\nNo alert was issued.',
-      candidates: [
-        { groundingMetadata: { groundingChunks: [{ web: { uri: 'https://imd.gov.in', title: 'IMD' } }] } },
-      ],
+      candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: 'https://imd.gov.in', title: 'IMD' } }] } }],
     });
     const analyzer = createGeminiAnalyzer({ apiKey: 'k', model: 'gemini-test' });
     const signal = new AbortController().signal;
@@ -275,14 +273,21 @@ describe('model failover', () => {
         throw busy(503);
       }),
     ).rejects.toMatchObject({ status: 503 });
-    await expect(withModelFailover([], new AbortController().signal, async () => 'x')).rejects.toThrow(/No Gemini model/);
+    await expect(withModelFailover([], new AbortController().signal, async () => 'x')).rejects.toThrow(
+      /No Gemini model/,
+    );
   });
 });
 
 describe('createGeminiAnalyzer model routing', () => {
   it('uses the live-check model first for grounded calls and the primary model for structuring', async () => {
     sdk.generateContent.mockResolvedValue({ text: 'STATUS: INCONCLUSIVE\nNothing found.', candidates: [] });
-    const analyzer = createGeminiAnalyzer({ apiKey: 'k', model: 'primary', fallbackModels: ['backup'], liveCheckModel: 'grounded' });
+    const analyzer = createGeminiAnalyzer({
+      apiKey: 'k',
+      model: 'primary',
+      fallbackModels: ['backup'],
+      liveCheckModel: 'grounded',
+    });
     await analyzer.liveCheck(['claim'], 'India', new AbortController().signal);
     expect(sdk.generateContent.mock.calls.at(-1)?.[0].model).toBe('grounded');
   });
@@ -320,7 +325,9 @@ describe('per-model deadline', () => {
         tried.push(m);
         if (m === 'fast') return Promise.resolve('ok:fast');
         return new Promise<string>((_resolve, reject) => {
-          attemptSignal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+          attemptSignal.addEventListener('abort', () =>
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+          );
         });
       },
       20,
@@ -332,10 +339,15 @@ describe('per-model deadline', () => {
   it('gives the last model the full remaining budget (no extra deadline)', async () => {
     const outer = new AbortController().signal;
     let seen: AbortSignal | undefined;
-    await withModelFailover(['only'], outer, async (_m, attemptSignal) => {
-      seen = attemptSignal;
-      return 'x';
-    }, 20);
+    await withModelFailover(
+      ['only'],
+      outer,
+      async (_m, attemptSignal) => {
+        seen = attemptSignal;
+        return 'x';
+      },
+      20,
+    );
     expect(seen).toBe(outer);
   });
 

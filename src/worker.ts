@@ -25,11 +25,11 @@ function start(): number {
     config.geminiApiKey === undefined
       ? undefined
       : createGeminiAnalyzer({
-        apiKey: config.geminiApiKey,
-        model: config.geminiModel,
-        fallbackModels: config.geminiFallbackModels,
-        liveCheckModel: config.geminiLiveCheckModel,
-      });
+          apiKey: config.geminiApiKey,
+          model: config.geminiModel,
+          fallbackModels: config.geminiFallbackModels,
+          liveCheckModel: config.geminiLiveCheckModel,
+        });
 
   createApp({
     analyzer,

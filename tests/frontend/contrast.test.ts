@@ -10,7 +10,8 @@ const CSS = readFileSync(resolve(process.cwd(), 'public/css/app.css'), 'utf8');
 
 function tokens(block: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi)) out[m[1] as string] = (m[2] as string).toLowerCase();
+  for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi))
+    out[m[1] as string] = (m[2] as string).toLowerCase();
   return out;
 }
 
@@ -41,19 +42,40 @@ const get = (key: string): string => {
 const SURFACES = ['page', 'shell', 'side', 'surface', 'surface-2'] as const;
 const TEXT_PAIRS: [string, string][] = [
   ...(['ink', 'ink-2', 'muted'] as const).flatMap((fg): [string, string][] => SURFACES.map((bg) => [fg, bg])),
-  ['on-dark', 'dark'], ['on-dark', 'dark-hover'], ['ink', 'neutral-bg'], ['muted', 'neutral-bg'],
-  ['ok-fg', 'ok-bg'], ['info-fg', 'info-bg'], ['warn-fg', 'warn-bg'], ['danger-fg', 'danger-bg'], ['neutral-fg', 'neutral-bg'],
-  ['danger-fg', 'surface'], ['warn-fg', 'surface'], ['ok-fg', 'surface'], ['info-fg', 'surface'],
-  ['ink-2', 'warn-bg'], ['muted', 'warn-bg'], ['ink', 'danger-bg'],
+  ['on-dark', 'dark'],
+  ['on-dark', 'dark-hover'],
+  ['ink', 'neutral-bg'],
+  ['muted', 'neutral-bg'],
+  ['ok-fg', 'ok-bg'],
+  ['info-fg', 'info-bg'],
+  ['warn-fg', 'warn-bg'],
+  ['danger-fg', 'danger-bg'],
+  ['neutral-fg', 'neutral-bg'],
+  ['danger-fg', 'surface'],
+  ['warn-fg', 'surface'],
+  ['ok-fg', 'surface'],
+  ['info-fg', 'surface'],
+  ['ink-2', 'warn-bg'],
+  ['muted', 'warn-bg'],
+  ['ink', 'danger-bg'],
   ...(['critical', 'high', 'moderate', 'low'] as const).flatMap((s): [string, string][] => [
-    [`sev-${s}-fg`, `sev-${s}-bg`], [`sev-${s}-fg`, 'surface'], [`sev-${s}-fg`, 'surface-2'], ['ink', `sev-${s}-bg`],
+    [`sev-${s}-fg`, `sev-${s}-bg`],
+    [`sev-${s}-fg`, 'surface'],
+    [`sev-${s}-fg`, 'surface-2'],
+    ['ink', `sev-${s}-bg`],
   ]),
 ];
 /** Input borders and focus indicators (WCAG 1.4.11 non-text contrast). */
 const UI_PAIRS: [string, string][] = [
-  ['border-input', 'surface'], ['border-input', 'side'],
-  ['focus', 'surface'], ['focus', 'side'], ['focus', 'shell'], ['focus', 'page'], ['focus', 'surface-2'],
-  ['dark', 'surface'], ['danger-fg', 'danger-bg'],
+  ['border-input', 'surface'],
+  ['border-input', 'side'],
+  ['focus', 'surface'],
+  ['focus', 'side'],
+  ['focus', 'shell'],
+  ['focus', 'page'],
+  ['focus', 'surface-2'],
+  ['dark', 'surface'],
+  ['danger-fg', 'danger-bg'],
 ];
 
 describe('light theme tokens', () => {

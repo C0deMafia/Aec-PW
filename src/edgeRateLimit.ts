@@ -58,7 +58,8 @@ const SAFE_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 /** 429 in the API's standard error envelope. */
 export function rateLimitedResponse(incomingRequestId: string | null): Response {
-  const requestId = incomingRequestId !== null && SAFE_ID.test(incomingRequestId) ? incomingRequestId : crypto.randomUUID();
+  const requestId =
+    incomingRequestId !== null && SAFE_ID.test(incomingRequestId) ? incomingRequestId : crypto.randomUUID();
   return new Response(JSON.stringify(toEnvelope(new AppError('RATE_LIMITED'), requestId)), {
     status: 429,
     headers: {

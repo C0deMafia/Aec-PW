@@ -22,7 +22,22 @@ export const LANGUAGES: readonly Language[] = Object.freeze([
   { code: 'ar', name: 'Arabic', nativeName: 'العربية' },
 ]);
 
-export const LANGUAGE_CODES = ['en', 'hi', 'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ml', 'pa', 'ur', 'es', 'fr', 'ar'] as const;
+export const LANGUAGE_CODES = [
+  'en',
+  'hi',
+  'bn',
+  'ta',
+  'te',
+  'mr',
+  'gu',
+  'kn',
+  'ml',
+  'pa',
+  'ur',
+  'es',
+  'fr',
+  'ar',
+] as const;
 
 export type LanguageCode = (typeof LANGUAGE_CODES)[number];
 

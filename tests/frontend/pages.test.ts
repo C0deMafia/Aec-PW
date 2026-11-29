@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import { listCountries } from '../../src/domain/contacts.js';
 import { createCardStore } from '../../public/js/pages/store.js';
 import {
-  PROGRESS_STEPS, relativeTime, renderBreadcrumb, renderCallGrid, renderCardList, renderProgress, renderRecentItems,
-  renderSampleGrid, renderSuggestions,
+  PROGRESS_STEPS,
+  relativeTime,
+  renderBreadcrumb,
+  renderCallGrid,
+  renderCardList,
+  renderProgress,
+  renderRecentItems,
 } from '../../public/js/pages/views.js';
-import { directoryFor } from '../../public/js/render.js';
+import { renderSampleGrid, renderSuggestions } from '../../public/js/pages/sample-cards.js';
 import { SAMPLES } from '../../public/js/samples.js';
 import { makeCard } from './fixtures.js';
 
@@ -39,7 +45,7 @@ describe('createCardStore', () => {
     const store = createCardStore(memoryStorage(), { max: 2 });
     const base = makeCard();
     expect(store.add({ ...base, meta: { ...base.meta, requestId: '../<x>' } }, 0)).toBe('x');
-    expect(store.add({ ...base, meta: undefined }, 36)).toBe('card-10');
+    expect(store.add({ ...base, meta: undefined } as unknown as typeof base, 36)).toBe('card-10');
     store.add(base, 1);
     expect(store.list()).toHaveLength(2);
   });
@@ -48,8 +54,19 @@ describe('createCardStore', () => {
     expect(createCardStore(memoryStorage({ 'lifebridge.cards.v1': '{not json' })).list()).toEqual([]);
     expect(createCardStore(memoryStorage({ 'lifebridge.cards.v1': '{"a":1}' })).list()).toEqual([]);
     const mixed = JSON.stringify([{ id: '../x', createdAt: 1, card: {} }, { id: 'ok', createdAt: 1, card: {} }, null]);
-    expect(createCardStore(memoryStorage({ 'lifebridge.cards.v1': mixed })).list().map((i) => i.id)).toEqual(['ok']);
-    const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('quota'); } };
+    expect(
+      createCardStore(memoryStorage({ 'lifebridge.cards.v1': mixed }))
+        .list()
+        .map((i) => i.id),
+    ).toEqual(['ok']);
+    const throwing = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      },
+    };
     const store = createCardStore(throwing);
     expect(store.add(makeCard(), 1)).toBe('req-123');
     expect(store.list()).toHaveLength(1);
@@ -74,7 +91,11 @@ describe('page views', () => {
     expect(a?.textContent).toBe(`Critical severity: Road accident — ${XSS}`);
     expect(li?.querySelector('img')).toBeNull();
     expect(li?.querySelector('.sev-icon')?.classList.contains('sev-critical')).toBe(true);
-    const [odd] = renderRecentItems([{ id: 'x', createdAt: 0, card: { severity: '__proto__' } }]);
+    const [odd] = renderRecentItems([
+      { id: 'x', createdAt: 0, card: { severity: '__proto__' } } as unknown as Parameters<
+        typeof renderRecentItems
+      >[0][number],
+    ]);
     expect(odd?.querySelector('.sev-icon')?.classList.contains('sev-unknown')).toBe(true);
   });
 
@@ -82,10 +103,17 @@ describe('page views', () => {
     const empty = renderCardList([], 0);
     expect(empty.querySelector('h2')?.textContent).toBe('No Action Cards yet');
     expect(empty.querySelector('a')?.getAttribute('href')).toBe('/app');
-    const list = renderCardList([
-      { id: 'a', createdAt: 0, card: makeCard() },
-      { id: 'b', createdAt: 0, card: makeCard({ severity: 'low', verification: { status: 'verified', groundingScore: 1, checks: [] } }) },
-    ], 120_000);
+    const list = renderCardList(
+      [
+        { id: 'a', createdAt: 0, card: makeCard() },
+        {
+          id: 'b',
+          createdAt: 0,
+          card: makeCard({ severity: 'low', verification: { status: 'verified', groundingScore: 1, checks: [] } }),
+        },
+      ],
+      120_000,
+    );
     const rows = list.querySelectorAll('a.card-row');
     expect(rows).toHaveLength(2);
     expect(rows[0]?.getAttribute('href')).toBe('/app/cards/a');
@@ -102,14 +130,22 @@ describe('page views', () => {
     const grid = renderSampleGrid(SAMPLES);
     expect(grid).toHaveLength(6);
     const photo = grid.find((li) => li.textContent?.includes('Photo of a prescription'));
-    expect(Array.from(photo?.querySelectorAll('.input-tags li') ?? []).map((l) => l.textContent)).toEqual(['Text', 'Photo']);
+    expect(Array.from(photo?.querySelectorAll('.input-tags li') ?? []).map((l) => l.textContent)).toEqual([
+      'Text',
+      'Photo',
+    ]);
     expect(photo?.querySelector('button')?.textContent).toBe('Use this sample: Photo of a prescription');
-    const odd = renderSampleGrid([{ id: 'z', title: 'Z', description: 'd', inputs: ['bogus'], icon: 'info' }]);
+    const odd = renderSampleGrid([
+      { id: 'z', title: 'Z', description: 'd', inputs: ['bogus'], icon: 'info' } as unknown as Parameters<
+        typeof renderSampleGrid
+      >[0][number],
+    ]);
     expect(odd[0]?.querySelector('.input-tags')?.textContent).toBe('Text');
   });
 
   it('renders verified call cards and drops unsafe tel values', () => {
-    const grid = renderCallGrid([...directoryFor({ code: 'IN', emergency: '112' }), { label: 'Bad', number: '1', tel: 'javascript:alert(1)' }]);
+    const india = listCountries().find((c) => c.code === 'IN')?.contacts ?? [];
+    const grid = renderCallGrid([...india, { label: 'Bad', number: '1', tel: 'javascript:alert(1)' }]);
     const links = Array.from(grid.querySelectorAll('a'));
     expect(links).toHaveLength(7);
     expect(links[0]?.getAttribute('href')).toBe('tel:112');
@@ -118,7 +154,10 @@ describe('page views', () => {
   });
 
   it('renders a breadcrumb of real links with the current page marked', () => {
-    const ol = renderBreadcrumb([{ label: 'Workspace', href: '/app' }, { label: 'Samples', href: '/app/samples' }]);
+    const ol = renderBreadcrumb([
+      { label: 'Workspace', href: '/app' },
+      { label: 'Samples', href: '/app/samples' },
+    ]);
     const links = Array.from(ol.querySelectorAll('a'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/app', '/app/samples']);
     expect(links[0]?.hasAttribute('aria-current')).toBe(false);

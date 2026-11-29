@@ -18,7 +18,20 @@ export function normalizeForMatch(input: string): string {
 }
 
 /** Negation words (English, Hindi/Hinglish, Bengali) that must appear in the input if a quote uses them. */
-const NEGATION_WORDS: ReadonlySet<string> = new Set(['not', 'no', 'never', 'none', 'without', 'nahi', 'nahin', 'na', 'नहीं', 'ना', 'না', 'নেই']);
+const NEGATION_WORDS: ReadonlySet<string> = new Set([
+  'not',
+  'no',
+  'never',
+  'none',
+  'without',
+  'nahi',
+  'nahin',
+  'na',
+  'नहीं',
+  'ना',
+  'না',
+  'নেই',
+]);
 
 /** Minimum normalized evidence length; shorter quotes are too generic to prove anything. */
 export const MIN_EVIDENCE_CHARS = 3;
@@ -72,7 +85,10 @@ export function containsEvidence(corpus: string, evidence: string): boolean {
 export function truncate(input: string, max: number): string {
   const chars = Array.from(input);
   if (chars.length <= max) return input;
-  return `${chars.slice(0, Math.max(0, max - 1)).join('').trimEnd()}…`;
+  return `${chars
+    .slice(0, Math.max(0, max - 1))
+    .join('')
+    .trimEnd()}…`;
 }
 
 /** Collapses internal whitespace and trims. */

@@ -44,14 +44,18 @@ describe('toAppError', () => {
     expect(appErr.message).toBe('The request body is not valid JSON.');
   });
 
-  it.each([new Error('boom'), new TypeError('x'), 'string', 42, { status: 418 }, { type: 'stream.encoding.unsupported' }])(
-    'maps unknown error %j to INTERNAL',
-    (err) => {
-      const appErr = toAppError(err);
-      expect(appErr.code).toBe('INTERNAL');
-      expect(appErr.status).toBe(500);
-    },
-  );
+  it.each([
+    new Error('boom'),
+    new TypeError('x'),
+    'string',
+    42,
+    { status: 418 },
+    { type: 'stream.encoding.unsupported' },
+  ])('maps unknown error %j to INTERNAL', (err) => {
+    const appErr = toAppError(err);
+    expect(appErr.code).toBe('INTERNAL');
+    expect(appErr.status).toBe(500);
+  });
 });
 
 describe('errorHandler', () => {
@@ -71,7 +75,12 @@ describe('errorHandler', () => {
     });
     expect(JSON.stringify(state.body)).not.toContain('secret');
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ severity: 'ERROR', code: 'INTERNAL', requestId: 'req-abc12345', error: 'secret stack info' });
+    expect(logs[0]).toMatchObject({
+      severity: 'ERROR',
+      code: 'INTERNAL',
+      requestId: 'req-abc12345',
+      error: 'secret stack info',
+    });
   });
 
   it('logs "unknown" for non-Error throwables', () => {

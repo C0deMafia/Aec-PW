@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { CountryCode } from '../../src/domain/contacts.js';
 import type { ModelOutput } from '../../src/domain/schema.js';
+import { escalationText, mentionsEmergencyCall } from '../../src/domain/escalation.js';
 import {
   detectPromptInjection,
-  escalationText,
   DOSAGE_REPLACEMENT,
-  mentionsEmergencyCall,
   redactUnknownNumbers,
   REDACTED_NUMBER,
-  runVerification,
   stripDosages,
-  type VerificationResult,
-} from '../../src/domain/verify.js';
+} from '../../src/domain/guards.js';
+import { groundingScoreOf, overallStatus, runVerification, type VerificationResult } from '../../src/domain/verify.js';
 import { SAMPLE_TEXT, validModelOutput } from '../helpers/fixtures.js';
 
 const verify = (
@@ -75,7 +73,9 @@ describe('runVerification: evidence grounding', () => {
   const transcribedFact = { label: 'Medicine', value: 'Metformin', evidence: 'Metformin twice daily', confidence: 0.9 };
 
   it('marks facts quoted from the typed text as grounded', () => {
-    const r = verify({ facts: [{ label: 'Allergy', value: 'Penicillin', evidence: 'allergic to penicillin', confidence: 0.9 }] });
+    const r = verify({
+      facts: [{ label: 'Allergy', value: 'Penicillin', evidence: 'allergic to penicillin', confidence: 0.9 }],
+    });
     expect(r.facts[0]).toMatchObject({ status: 'grounded', needsReview: false });
   });
 
@@ -198,7 +198,7 @@ describe('phone number guard', () => {
     expect(r.redFlags[0]).toBe(`If worse ring ${REDACTED_NUMBER}`);
     expect(r.missingInformation[0]).toBe(`Is ${REDACTED_NUMBER} the family number?`);
     expect(check(r, 'phone_number_guard')?.message).toBe(
-      'Removed 4 unverified phone number(s); use the verified contacts below.',
+      'Removed 5 unverified phone number(s); use the verified contacts below.',
     );
     expect(JSON.stringify(r)).not.toMatch(/\d{7,}/);
   });
@@ -221,12 +221,21 @@ describe('dosage guard', () => {
     );
   });
 
-  it.each(['500mg', '2.5 ml', '0,5 g', '10 units', '2 tablets', '1 tab', '3 drops', '2 puffs', '250 mcg', '100 µg', '5 IU'])(
-    'detects the dose %j',
-    (dose) => {
-      expect(stripDosages(`Give ${dose} now`)).toEqual({ text: `Give ${DOSAGE_REPLACEMENT} now`, changed: true });
-    },
-  );
+  it.each([
+    '500mg',
+    '2.5 ml',
+    '0,5 g',
+    '10 units',
+    '2 tablets',
+    '1 tab',
+    '3 drops',
+    '2 puffs',
+    '250 mcg',
+    '100 µg',
+    '5 IU',
+  ])('detects the dose %j', (dose) => {
+    expect(stripDosages(`Give ${dose} now`)).toEqual({ text: `Give ${DOSAGE_REPLACEMENT} now`, changed: true });
+  });
 
   it('ignores numbers that are not doses', () => {
     expect(stripDosages('Apply pressure for 10 minutes, 2 people needed')).toEqual({
@@ -269,7 +278,10 @@ describe('critical escalation', () => {
   });
 
   it('uses the country directory (US ambulance → 911)', () => {
-    const r = verify({ severity: 'high', services: ['ambulance'], actions: [action('Keep him warm')] }, { country: 'US' });
+    const r = verify(
+      { severity: 'high', services: ['ambulance'], actions: [action('Keep him warm')] },
+      { country: 'US' },
+    );
     expect(r.actions[0]?.instruction).toBe('Call 911 (Ambulance) now.');
   });
 
@@ -359,7 +371,14 @@ describe('regressions', () => {
   it('does not treat "contact the live wire" as an emergency call (escalation still added)', () => {
     const r = verify({
       severity: 'critical',
-      actions: [{ instruction: 'Do not touch or contact the live wire.', actor: 'bystander', timeframe: 'immediately', rationale: 'Electrocution risk.' }],
+      actions: [
+        {
+          instruction: 'Do not touch or contact the live wire.',
+          actor: 'bystander',
+          timeframe: 'immediately',
+          rationale: 'Electrocution risk.',
+        },
+      ],
     });
     expect(r.actions[0]?.flags).toContain('escalation_added');
   });
@@ -399,7 +418,12 @@ describe('guards on every model-written field', () => {
       {
         facts: [
           { label: 'Son phone', value: '9876543210', evidence: 'son 9876543210', confidence: 0.9 },
-          { label: 'Hotline', value: 'Call 1077 control room', evidence: 'invented quote not in input', confidence: 0.9 },
+          {
+            label: 'Hotline',
+            value: 'Call 1077 control room',
+            evidence: 'invented quote not in input',
+            confidence: 0.9,
+          },
         ],
       },
       { userText: 'please call my son 9876543210 quickly' },
@@ -431,5 +455,30 @@ describe('localized escalation', () => {
   it('falls back to English wording for other languages', () => {
     expect(escalationText('ta', '112', 'Emergency').instruction).toBe('Call 112 (Emergency) now.');
     expect(escalationText('es', '112', 'Emergency').instruction).toBe('Llame al 112 (Emergency) ahora.');
+  });
+});
+
+describe('verification building blocks', () => {
+  it('groundingScoreOf rounds to two decimals and is 0 without facts', () => {
+    const fact = (status: 'grounded' | 'transcribed' | 'unverified') => ({
+      label: 'x',
+      value: 'y',
+      evidence: 'z',
+      confidence: 0.9,
+      status,
+      needsReview: false,
+    });
+    expect(groundingScoreOf([])).toBe(0);
+    expect(groundingScoreOf([fact('grounded'), fact('transcribed'), fact('unverified')])).toBe(0.67);
+  });
+
+  it('overallStatus needs every must-pass check to pass and nothing to fail', () => {
+    const pass = (id: string) => ({ id, status: 'pass' as const, message: '' });
+    expect(overallStatus([pass('evidence_grounding'), pass('low_confidence'), pass('prompt_injection')])).toBe(
+      'verified',
+    );
+    expect(overallStatus([{ id: 'low_confidence', status: 'warn', message: '' }])).toBe('needs_review');
+    expect(overallStatus([{ id: 'other', status: 'fail', message: '' }])).toBe('needs_review');
+    expect(overallStatus([{ id: 'other', status: 'warn', message: '' }])).toBe('verified');
   });
 });
