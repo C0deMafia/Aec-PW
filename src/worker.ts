@@ -16,6 +16,7 @@ import { createApp } from './app.js';
 import { appDepsFromConfig } from './bootstrap.js';
 import { loadConfig } from './config.js';
 import { createLogger } from './logger.js';
+import { isWorkspacePath } from './staticSite.js';
 
 let port: number | undefined;
 
@@ -44,7 +45,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: unknown): Promise<Response> {
     const url = new URL(request.url);
     // Workspace sub pages (/app/cards, /app/samples, ...) are client-side routes of app.html.
-    if (url.pathname.startsWith('/app/') && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (isWorkspacePath(request.method, url.pathname)) {
       return env.ASSETS.fetch(new Request(new URL('/app', url), request));
     }
     const limited = await checkEdgeLimits(request, { perClient: env.ANALYZE_PER_CLIENT, global: env.ANALYZE_GLOBAL });

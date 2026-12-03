@@ -124,6 +124,18 @@ describe('createRouter', () => {
     router.stop();
   });
 
+  it('falls back to the composer when a link reports no href', () => {
+    const { router } = setup();
+    router.start();
+    router.navigate('/app/samples');
+    const link = document.getElementById('cards') as HTMLAnchorElement;
+    const getAttribute = link.getAttribute.bind(link);
+    vi.spyOn(link, 'getAttribute').mockImplementation((name) => (name === 'href' ? null : getAttribute(name)));
+    link.click();
+    expect(location.pathname).toBe('/app');
+    router.stop();
+  });
+
   it('works without an announcer', () => {
     const router = createRouter({ render: () => ({ heading }) });
     router.start();

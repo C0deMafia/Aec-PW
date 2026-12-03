@@ -57,13 +57,14 @@ function startHero(doc, win, reducedMotion, onCondense) {
 /**
  * Draws every `canvas[data-scene]`; returns their teardown functions.
  * @param {Document} doc
+ * @param {Window & typeof globalThis} win
  * @param {Mount} mount
  * @param {boolean} reducedMotion
  */
-const mountScenes = (doc, mount, reducedMotion) =>
+const mountScenes = (doc, win, mount, reducedMotion) =>
   Array.from(doc.querySelectorAll('canvas[data-scene]'))
     .filter((canvas) => canvas instanceof HTMLCanvasElement)
-    .map((canvas) => mount(canvas, { scene: canvas.dataset.scene, reducedMotion }));
+    .map((canvas) => mount(canvas, { scene: canvas.dataset.scene, reducedMotion, win, doc }));
 
 /**
  * Wires the whole page. Returns a handle for tests and teardown.
@@ -91,7 +92,7 @@ export function initLanding(doc = document, win = window, { mount = mountClouds 
   };
   nav?.addEventListener('click', onNavClick);
   initReveal(queryAll(doc, '[data-reveal]'), { win, reducedMotion });
-  const unmount = mountScenes(doc, mount, reducedMotion);
+  const unmount = mountScenes(doc, win, mount, reducedMotion);
 
   return {
     tabs,

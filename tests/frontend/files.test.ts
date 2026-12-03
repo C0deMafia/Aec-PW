@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ALLOWED_MIME_TYPES, MAX_FILE_BYTES, MAX_FILES } from '../../src/domain/schema.js';
 import {
   downscaleImage,
@@ -97,6 +97,24 @@ describe('validateFiles', () => {
 describe('file encoding and downscaling helpers', () => {
   it('encodes a blob as base64 without the data URL prefix', async () => {
     await expect(fileToBase64(new Blob(['hello'], { type: 'text/plain' }))).resolves.toBe('aGVsbG8=');
+  });
+
+  it('rejects with the reader error when the blob cannot be read', async () => {
+    const error = new DOMException('unreadable', 'NotReadableError');
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        error = error;
+        onerror: (() => void) | null = null;
+        readAsDataURL() {
+          queueMicrotask(() => this.onerror?.());
+        }
+      },
+    );
+    await expect(fileToBase64(new Blob(['x']))).rejects.toBe(error);
   });
 
   it('decides when to downscale and keeps the aspect ratio', () => {

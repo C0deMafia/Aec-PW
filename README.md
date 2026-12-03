@@ -61,7 +61,7 @@ flowchart LR
 ### Testing
 - **Vitest** unit + integration + frontend (jsdom) suites. Gemini is faked through the `GeminiAnalyzer` interface (dependency injection in `createApp`).
 - **axe-core** accessibility scan of the UI and the rendered Action Card.
-- Coverage thresholds enforced (lines/functions/statements ≥ 85%, branches ≥ 75%).
+- Coverage thresholds enforced in CI: lines/functions/statements ≥ 99%, branches ≥ 98% (actual ≈ 99.8% / 99.3%).
 - CI (`.github/workflows/ci.yml`): lint → typecheck → tests + coverage → audit → build → Docker smoke test (healthz, CSP header, non-root user).
 
 ### Accessibility

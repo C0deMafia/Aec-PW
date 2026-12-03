@@ -2,7 +2,6 @@ import compression from 'compression';
 import express, { type Express } from 'express';
 import { fileURLToPath } from 'node:url';
 import type { ActionCard } from './domain/schema.js';
-import { AppError, httpStatusOf } from './errors.js';
 import type { Logger } from './logger.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
@@ -11,6 +10,7 @@ import { analyzeRouter } from './routes/analyze.js';
 import { configRouter } from './routes/meta.js';
 import { LruCache } from './services/cache.js';
 import type { GeminiAnalyzer } from './services/gemini.js';
+import { staticSite } from './staticSite.js';
 
 /** Dependencies injected into the app; tests pass fakes, `server.ts` passes real ones. */
 export interface AppDeps {
@@ -74,28 +74,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(notFound);
   app.use('/api', api);
 
-  if (deps.publicDir !== null) {
-    const publicDir = deps.publicDir ?? defaultPublicDir();
-    // Workspace sub pages (/app/cards, /app/samples, ...) are client-side routes of app.html.
-    app.get('/app/{*page}', (_req, res, next) => {
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile('app.html', { root: publicDir }, (err) => {
-        if (err) next(httpStatusOf(err) === 404 ? new AppError('NOT_FOUND') : err);
-      });
-    });
-    app.use(
-      express.static(publicDir, {
-        index: 'index.html',
-        // `/app` serves app.html (the workspace); `/` serves the landing page.
-        extensions: ['html'],
-        // Unversioned module URLs: revalidate with ETag so a deploy never mixes old and new modules.
-        // Icons rarely change and are cached for a day.
-        setHeaders: (res, filePath) => {
-          res.setHeader('Cache-Control', /\.(svg|png|ico)$/.test(filePath) ? 'public, max-age=86400' : 'no-cache');
-        },
-      }),
-    );
-  }
+  if (deps.publicDir !== null) app.use(staticSite(deps.publicDir ?? defaultPublicDir()));
   app.use(notFound);
   app.use(errorHandler(deps.logger));
   return app;

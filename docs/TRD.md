@@ -44,6 +44,8 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 │   ├── server.ts                # Node entry (Cloud Run): loadConfig → createApp → listen; graceful shutdown
 │   ├── worker.ts                # Cloudflare entry: edge rate limits, /app/* → app.html, Express via nodejs_compat
 │   ├── app.ts                   # createApp(deps): Express app factory (dependency injection for tests)
+│   ├── staticSite.ts            # static website: cache policy, /app/* → app.html, browser 404 page
+│   ├── bootstrap.ts             # config → app dependencies, shared by server.ts and worker.ts
 │   ├── config.ts                # loadConfig(env): zod-validated AppConfig
 │   ├── edgeRateLimit.ts         # checkEdgeLimits(): Workers Rate Limiting bindings
 │   ├── logger.ts / errors.ts    # structured JSON logs; AppError + error envelope
@@ -262,11 +264,11 @@ Missing service for a country falls back to that country's `general_emergency`.
 
 ## TESTING
 
-- `tests/unit`: schema, text, contacts, verify, actionCard, cache, prompt, config.
-- `tests/integration`: supertest against `createApp()` with fake `GeminiAnalyzer`: success, cache hit, validation errors, 413, 429, 503 no key, 502 bad output (with retry), 504 timeout, security headers, static files, healthz, 404.
+- `tests/unit` (one file per module): actionCard, analyzeService, bootstrap, cache, config, contacts, edgeRateLimit, errorHandler, errors, escalation, fileSniff, gemini, guards, prompt, schema, text, verify, worker (with a `cloudflare:node` stand-in).
+- `tests/integration`: supertest against `createApp()` with a fake `GeminiAnalyzer`. `api` covers success, cache hit, validation errors, 413, 429, 503 (no key), 502 (bad output, with retry), 504 (timeout), healthz and 404. `headers` keeps helmet and `public/_headers` in sync. `runtimeOptions` covers compression, client IPs for rate limiting, and client disconnects. `staticSite` covers cache policy, workspace routes, and the browser 404 page.
 - `tests/frontend`: jsdom tests for `public/js/render/*` (renders card, no HTML injection, ARIA attributes), app controllers, router and pages, plus `axe-core` scans of `public/index.html`, `public/app.html` and every workspace view asserting zero violations.
 - CI also builds the Docker image and smoke-tests `GET /healthz`.
-- Coverage thresholds (vitest): lines 85, functions 85, branches 75, statements 85 on `src/**` and `public/js/**` (entry points `src/server.ts`, `src/worker.ts` excluded).
+- Coverage thresholds (vitest): lines 99, functions 99, branches 98, statements 99 on `src/**` and `public/js/**` (only `src/server.ts`, which just opens a socket, is excluded).
 
 ## EVALUATION CRITERIA MAPPING
 

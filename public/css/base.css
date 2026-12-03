@@ -1,7 +1,8 @@
-/* Shared by the landing page and the workspace: the self-hosted fonts, the design tokens both pages
-   use, the box model, the page background, screen-reader-only text, the skip link and reduced motion.
-   Linked before each page's own stylesheet, which adds its page-specific tokens (--page, --shell,
-   --line, ...). No inline styles (strict CSP). */
+/* Shared by every page (landing, workspace, 404): the self-hosted fonts, the design tokens they
+   share, the box model, the page background, screen-reader-only text, the skip link and reduced
+   motion. Each token is defined once, here; a page stylesheet adds only tokens of its own, under
+   names no other page uses (e.g. --surface-sunken for the workspace shell). Linked before each
+   page's own stylesheet. No inline styles (strict CSP). */
 
 /* Self-hosted fonts (SIL Open Font License 1.1, see /fonts/LICENSE.txt).
    Served from our own origin because the CSP allows font-src 'self' only. */
@@ -35,6 +36,11 @@
   --ink-2: #333331;
   --muted: #5d5d5a;
   --focus: #1d4ed8;
+  --page: #ececeb; /* grey page behind the rounded shell */
+  --surface: #ffffff; /* cards, panels and the landing / 404 shell */
+  --surface-2: #f7f7f6;
+  --line: #e6e6e3; /* hairline borders and dividers */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 *,

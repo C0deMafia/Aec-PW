@@ -543,6 +543,15 @@ describe('app.js', () => {
       expect(byId('recent-list').textContent).toContain('Fire');
     });
 
+    it('keeps cards in memory when the browser blocks sessionStorage', async () => {
+      vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Storage is disabled', 'SecurityError');
+      });
+      await boot(() => json(200, makeCard({ domain: 'fire' })));
+      await createCard();
+      expect(byId('recent-list').textContent).toContain('Fire');
+    });
+
     it('switches country on the emergency page and keeps every country control in sync', async () => {
       await boot(() => json(200, makeCard()), CONFIG, '/app/emergency');
       expect(byId('call-slot').querySelectorAll('a.call-card')).toHaveLength(7);

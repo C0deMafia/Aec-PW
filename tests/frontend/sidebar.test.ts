@@ -33,6 +33,12 @@ describe('sidebar search', () => {
     expect(shown(recent)).toBe(0);
   });
 
+  it('treats an item without text content as not matching a query', () => {
+    const blank = { textContent: null, hidden: false } as unknown as HTMLElement;
+    expect(filterRecent([blank], 'fire', { limit: 1, showAll: false })).toBe(0);
+    expect(blank.hidden).toBe(true);
+  });
+
   it('filters suggestions and samples by their data-search text', () => {
     const cards = items(['Chest pain, 62-year-old father', 'Flood warning'], 'data-search');
     expect(filterSearchable(cards, 'flood')).toBe(1);

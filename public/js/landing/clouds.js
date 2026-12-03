@@ -20,7 +20,16 @@ import { SOURCES, VERT } from './shaders.js';
  * @property {number} fps Frame rate cap.
  * @property {number} timeOffset Seconds into the animation of the first frame.
  *
- * @typedef {Partial<CloudOptions> & { scene?: string }} MountOptions
+ * @typedef {Pick<Window & typeof globalThis,
+ *   'requestAnimationFrame' | 'cancelAnimationFrame' | 'performance' | 'devicePixelRatio' |
+ *   'ResizeObserver' | 'IntersectionObserver'>} CloudWindow The browser APIs a scene uses.
+ *
+ * @typedef {object} Environment
+ * @property {CloudWindow} win
+ * @property {Document} doc
+ *
+ * @typedef {Partial<CloudOptions> & { scene?: string, win?: CloudWindow, doc?: Document }} MountOptions
+ * `win` defaults to the global window, `doc` to the canvas's document.
  */
 
 /** Longest time step per frame, so a background tab does not jump the clouds forward. */
@@ -136,16 +145,18 @@ function uploadGeometry(gl) {
 }
 
 /**
- * Scene options with defaults filled in.
- * @param {Scene} scene
+ * Splits mount options into the scene, its environment and the scene options with defaults filled in.
+ * @param {HTMLCanvasElement} canvas
  * @param {MountOptions} options
- * @returns {CloudOptions}
+ * @returns {{ scene: Scene, env: Environment, opts: CloudOptions }}
  */
-const withDefaults = (scene, options) => ({
-  ...DEFAULTS,
-  resolution: scene === 'sky' ? SKY_RESOLUTION : 1,
-  ...options,
-});
+function resolveOptions(canvas, options) {
+  const { scene: name, win = window, doc = canvas.ownerDocument, ...rest } = options;
+  /** @type {Scene} */
+  const scene = name === 'hill' || name === 'rock' ? name : 'sky';
+  const opts = { ...DEFAULTS, resolution: scene === 'sky' ? SKY_RESOLUTION : 1, ...rest };
+  return { scene, env: { win, doc }, opts };
+}
 
 /**
  * Binds the uniforms; the sky's colours are set once, size and time on every resize and frame.
@@ -171,8 +182,9 @@ function bindUniforms(gl, program, scene, opts) {
  * @param {HTMLCanvasElement} canvas
  * @param {ReturnType<typeof bindUniforms>} uniforms
  * @param {CloudOptions} opts
+ * @param {CloudWindow} win
  */
-function createRenderer(gl, canvas, uniforms, opts) {
+function createRenderer(gl, canvas, uniforms, opts, win) {
   /** @param {number} elapsed */
   const draw = (elapsed) => {
     gl.uniform1f(uniforms.time, elapsed);
@@ -180,7 +192,7 @@ function createRenderer(gl, canvas, uniforms, opts) {
   };
   /** @param {number} elapsed */
   const resize = (elapsed) => {
-    const dpr = Math.min(window.devicePixelRatio || 1, opts.maxDpr) * opts.resolution;
+    const dpr = Math.min(win.devicePixelRatio || 1, opts.maxDpr) * opts.resolution;
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -197,11 +209,12 @@ function createRenderer(gl, canvas, uniforms, opts) {
 
 /**
  * requestAnimationFrame loop capped at `opts.fps`; it only runs while `canRun()` is true.
+ * @param {CloudWindow} win
  * @param {(elapsed: number) => void} draw
  * @param {CloudOptions} opts
  * @param {() => boolean} canRun
  */
-function createFrameLoop(draw, opts, canRun) {
+function createFrameLoop(win, draw, opts, canRun) {
   let elapsed = opts.timeOffset;
   let frame = 0;
   let last = 0;
@@ -215,17 +228,17 @@ function createFrameLoop(draw, opts, canRun) {
       last = now;
       draw(elapsed);
     }
-    frame = requestAnimationFrame(tick);
+    frame = win.requestAnimationFrame(tick);
   };
   return {
     elapsed: () => elapsed,
     start() {
       if (frame || !canRun()) return;
-      last = performance.now();
-      frame = requestAnimationFrame(tick);
+      last = win.performance.now();
+      frame = win.requestAnimationFrame(tick);
     },
     stop() {
-      cancelAnimationFrame(frame);
+      win.cancelAnimationFrame(frame);
       frame = 0;
     },
   };
@@ -234,16 +247,17 @@ function createFrameLoop(draw, opts, canRun) {
 /**
  * Watches size, viewport visibility, tab visibility and context loss. Returns `disconnect()`.
  * @param {HTMLCanvasElement} canvas
+ * @param {Environment} env
  * @param {{ onResize: () => void, onViewport: (visible: boolean) => void, onWake: () => void, onLost: () => void }} handlers
  * @returns {() => void}
  */
-function observeVisibility(canvas, { onResize, onViewport, onWake, onLost }) {
-  const resizer = new ResizeObserver(onResize);
+function observeVisibility(canvas, { win, doc }, { onResize, onViewport, onWake, onLost }) {
+  const resizer = new win.ResizeObserver(onResize);
   resizer.observe(canvas);
-  const viewport = new IntersectionObserver((entries) => onViewport(entries.some((entry) => entry.isIntersecting)));
+  const viewport = new win.IntersectionObserver((entries) => onViewport(entries.some((entry) => entry.isIntersecting)));
   viewport.observe(canvas);
   const onTabVisibility = () => onWake();
-  document.addEventListener('visibilitychange', onTabVisibility);
+  doc.addEventListener('visibilitychange', onTabVisibility);
   /** @param {Event} event */
   const onContextLost = (event) => {
     event.preventDefault();
@@ -253,7 +267,7 @@ function observeVisibility(canvas, { onResize, onViewport, onWake, onLost }) {
   return () => {
     resizer.disconnect();
     viewport.disconnect();
-    document.removeEventListener('visibilitychange', onTabVisibility);
+    doc.removeEventListener('visibilitychange', onTabVisibility);
     canvas.removeEventListener('webglcontextlost', onContextLost);
   };
 }
@@ -279,9 +293,7 @@ function release(gl, { program, vert, frag }, buffer) {
  * @returns {() => void}
  */
 export function mountClouds(canvas, options = {}) {
-  /** @type {Scene} */
-  const scene = options.scene === 'hill' || options.scene === 'rock' ? options.scene : 'sky';
-  const opts = withDefaults(scene, options);
+  const { scene, env, opts } = resolveOptions(canvas, options);
   const gl = getContext(canvas, scene);
   const built = gl && compileProgram(gl, scene);
   if (!gl || !built) {
@@ -290,10 +302,10 @@ export function mountClouds(canvas, options = {}) {
   }
   gl.useProgram(built.program);
   const buffer = uploadGeometry(gl);
-  const renderer = createRenderer(gl, canvas, bindUniforms(gl, built.program, scene, opts), opts);
+  const renderer = createRenderer(gl, canvas, bindUniforms(gl, built.program, scene, opts), opts, env.win);
   let visible = true;
-  const loop = createFrameLoop(renderer.draw, opts, () => visible && !document.hidden && !opts.reducedMotion);
-  const disconnect = observeVisibility(canvas, {
+  const loop = createFrameLoop(env.win, renderer.draw, opts, () => visible && !env.doc.hidden && !opts.reducedMotion);
+  const disconnect = observeVisibility(canvas, env, {
     onResize: () => renderer.resize(loop.elapsed()),
     onViewport: (value) => {
       visible = value;

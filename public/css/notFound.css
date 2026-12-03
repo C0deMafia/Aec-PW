@@ -1,0 +1,120 @@
+/* LifeBridge 404 page: the landing look (grey page, white rounded shell, Instrument Serif headline)
+   in one small stylesheet. Colours come only from the shared tokens in base.css, so
+   tests/frontend/contrast.test.ts covers every pair used here. No inline styles (strict CSP). */
+
+body {
+  font: 400 15px/1.5 var(--sans);
+}
+
+.nf-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 32px);
+  margin: 16px;
+  padding: 18px 24px 10px;
+  border-radius: 28px;
+  background: var(--surface);
+}
+
+.nf-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.nf-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 48px 0;
+  text-align: center;
+}
+
+.nf-code {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nf-title {
+  margin: 0;
+  font: 400 clamp(48px, 9vw, 96px) / 1 var(--serif);
+  letter-spacing: -0.02em;
+}
+
+.nf-text {
+  max-width: 34em;
+  margin: 0;
+  color: var(--muted);
+}
+
+.nf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.nf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 9px;
+  font: 500 14px/1 var(--sans);
+  text-decoration: none;
+  transition: transform 0.2s var(--ease);
+}
+.nf-btn:active {
+  transform: translateY(1px);
+}
+.nf-btn-dark {
+  background: var(--ink);
+  color: var(--surface);
+}
+.nf-btn-light {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.nf-btn-light:hover {
+  background: var(--surface-2);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.nf-footer {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.nf-footer p {
+  margin: 0;
+  padding: 12px 0;
+}
+
+@media (max-width: 560px) {
+  .nf-shell {
+    min-height: calc(100svh - 16px);
+    margin: 8px;
+    padding: 12px 16px 6px;
+    border-radius: 22px;
+  }
+}

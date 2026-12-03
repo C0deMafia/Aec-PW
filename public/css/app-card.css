@@ -696,7 +696,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 4px;
-    background: var(--shell);
+    background: var(--surface-sunken);
   }
   .brand-mini {
     display: inline-flex;
