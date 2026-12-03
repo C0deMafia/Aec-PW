@@ -9,6 +9,29 @@ import {
 } from '../../src/domain/guards.js';
 
 describe('stripDosages', () => {
+  it.each([
+    '500 मिलीग्राम',
+    '५०० मिलीग्राम',
+    '2 गोली',
+    '२ गोलियां',
+    '२ गोलियाँ',
+    '5 मि.ली.',
+    '५ मि.ली.',
+    '500 মিলিগ্রাম',
+    '২টি ট্যাবলেট',
+    '২ টি ট্যাবলেট',
+    '५०.५ mg',
+    '২.৫ ml',
+  ])('removes localized medication doses in %j', (text) => {
+    expect(stripDosages(text)).toEqual({ text: DOSAGE_REPLACEMENT, changed: true });
+  });
+
+  it.each(['५०० मि.ली. पानी', '5 मि.ली. ओआरएस', '200 ml पानी', '২০০ ml of fluids', '500 ml water'])(
+    '%j remains first aid',
+    (text) => {
+      expect(stripDosages(text)).toEqual({ text, changed: false });
+    },
+  );
   it.each(['Take 500 mg paracetamol', 'Give 2 tablets now', 'Use 10 units of insulin', 'Two puffs: 2 puffs'])(
     'removes the dose in %j',
     (text) => {
@@ -27,6 +50,26 @@ describe('stripDosages', () => {
 });
 
 describe('redactUnknownNumbers', () => {
+  it.each(['कॉल', 'फोन', 'फ़ोन', 'संपर्क', 'কল', 'ফোন', 'call karo', 'phone karo'])(
+    'redacts an unknown short number after %j',
+    (verb) => {
+      expect(redactUnknownNumbers(`${verb} 999`, 'IN')).toEqual({ text: `${verb} ${REDACTED_NUMBER}`, changed: true });
+    },
+  );
+
+  it.each(['112 पर कॉल करें', '११२ पर कॉल करें', '১১২ ফোন', 'कॉल ११२', 'ফোন ১১২', 'Call ११२ 2 times'])(
+    'keeps localized directory numbers in %j',
+    (text) => {
+      expect(redactUnknownNumbers(text, 'IN')).toEqual({ text, changed: false });
+    },
+  );
+
+  it.each(['999 पर कॉल करें', '९९९ पर फ़ोन करें', '৯৯৯ ফোন'])(
+    'redacts numbers preceding localized calling verbs in %j',
+    (text) => {
+      expect(redactUnknownNumbers(text, 'IN').text).toContain(REDACTED_NUMBER);
+    },
+  );
   it('keeps numbers from the verified directory', () => {
     expect(redactUnknownNumbers('Call 112 or 108 now', 'IN')).toEqual({ text: 'Call 112 or 108 now', changed: false });
   });

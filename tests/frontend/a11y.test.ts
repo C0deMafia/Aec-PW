@@ -72,7 +72,7 @@ describe('app.html (static) accessibility', () => {
     expect(attr('brand-btn', 'aria-controls')).toBe('quick-settings');
     expect(attr('menu-btn', 'aria-controls')).toBe('sidebar');
     expect(attr('recent-toggle', 'aria-controls')).toBe('recent-body');
-    expect(attr('search', 'aria-keyshortcuts')).toBe('/');
+    expect(attr('search', 'aria-keyshortcuts')).toBe('Control+K Meta+K');
   });
 
   it('announces links that open a new tab', () => {

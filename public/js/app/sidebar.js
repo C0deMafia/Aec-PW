@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Sidebar: Recent cards, search (filters Recent, suggestions and samples), the quick settings popover,
- * the mobile drawer and the keyboard shortcuts `/` (search) and Escape (close).
+ * the mobile drawer and the keyboard shortcuts Ctrl/Cmd+K (search) and Escape (close).
  */
 import { closestOf, queryAll } from '../dom.js';
 import { renderRecentItems } from '../render/views.js';
@@ -16,7 +16,41 @@ export const RECENT_LIMIT = 5;
 /** Below this width the sidebar is a drawer (keep in sync with app-card.css). */
 const DRAWER_MEDIA = '(max-width: 899px)';
 const SEARCHABLE = '[data-search]';
-const EDITABLE = 'input, textarea, select, [contenteditable="true"]';
+const FOCUSABLE =
+  'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex], [contenteditable="true"]';
+
+/** @param {Elements} els Background elements outside the drawer and its backdrop. */
+function drawerBackground(els) {
+  const targets = new Set(queryAll(els.sidebar.ownerDocument, 'main'));
+  let current = els.sidebar;
+  while (current.parentElement) {
+    for (const sibling of current.parentElement.children) {
+      if (sibling instanceof HTMLElement && sibling !== current && sibling !== els.backdrop) targets.add(sibling);
+    }
+    current = current.parentElement;
+  }
+  return targets;
+}
+
+/** @param {Elements} els Visible, enabled tab stops inside the drawer. */
+function drawerFocusables(els) {
+  return queryAll(els.sidebar, FOCUSABLE).filter(
+    (el) => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[hidden], [inert]'),
+  );
+}
+
+/** @param {Elements} els @param {KeyboardEvent} event Keeps Tab within the drawer. */
+function containTab(els, event) {
+  if (event.key !== 'Tab') return;
+  const items = drawerFocusables(els);
+  const first = items[0] ?? els.sidebar;
+  const last = items.at(-1) ?? first;
+  const active = els.sidebar.ownerDocument.activeElement;
+  if (!items.includes(/** @type {HTMLElement} */ (active)) || (event.shiftKey ? active === first : active === last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
 
 /**
  * Normalized search text: trimmed and lower-case.
@@ -63,6 +97,8 @@ export function filterSearchable(items, query) {
  * @param {Elements} els
  */
 function createPanels(els) {
+  /** @type {Map<HTMLElement, boolean>} Original inert attributes, restored on close. */
+  const background = new Map();
   /** @param {boolean} open */
   const setQuick = (open) => {
     els.quickSettings.hidden = !open;
@@ -71,11 +107,21 @@ function createPanels(els) {
   const isDrawerOpen = () => els.sidebar.classList.contains('is-open');
   /** @param {boolean} open Opening moves focus into the drawer. */
   const setDrawer = (open) => {
+    if (open === isDrawerOpen()) return;
     els.sidebar.classList.toggle('is-open', open);
     els.backdrop.hidden = !open;
     els.menuBtn.setAttribute('aria-expanded', String(open));
-    const first = els.sidebar.querySelector('button, a');
-    if (open && first instanceof HTMLElement) first.focus();
+    if (open) {
+      for (const element of drawerBackground(els)) {
+        background.set(element, element.hasAttribute('inert'));
+        element.setAttribute('inert', '');
+      }
+      (drawerFocusables(els)[0] ?? els.sidebar).focus();
+    } else {
+      for (const [element, inert] of background) element.toggleAttribute('inert', inert);
+      background.clear();
+      els.menuBtn.focus();
+    }
   };
   return { setQuick, isDrawerOpen, setDrawer };
 }
@@ -118,15 +164,15 @@ function createSearch(els, doc) {
 }
 
 /**
- * Keyboard shortcuts: `/` focuses search (opening the drawer on small screens), Escape closes a panel.
+ * Ctrl/Cmd+K focuses search (opening the drawer on small screens), Escape closes a panel.
  * @param {KeyboardEvent} event
  * @param {Elements} els
  * @param {Window} win
  * @param {ReturnType<typeof createPanels>} panels
  */
 function handleShortcut(event, els, win, panels) {
-  const typing = closestOf(event.target, EDITABLE, HTMLElement);
-  if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (panels.isDrawerOpen()) containTab(els, event);
+  if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey) {
     event.preventDefault();
     if (win.matchMedia?.(DRAWER_MEDIA).matches) panels.setDrawer(true);
     els.search.focus();
@@ -160,7 +206,8 @@ function toggleRecent(els) {
  * @param {ReturnType<typeof createSearch>} search
  * @param {AbortSignal} signal Removes every listener when aborted.
  */
-function bindSidebar({ els, doc, win }, panels, search, signal) {
+function bindSidebar(deps, panels, search, signal) {
+  const { els, doc, win } = deps;
   const options = { signal };
   /** @param {Event} event Clicks outside the brand card close the quick settings. */
   const onDocumentClick = (event) => {
@@ -172,9 +219,37 @@ function bindSidebar({ els, doc, win }, panels, search, signal) {
   els.search.addEventListener('keydown', search.onKeydown, options);
   els.recentToggle.addEventListener('click', () => toggleRecent(els), options);
   els.recentMore.addEventListener('click', search.toggleShowAll, options);
+  bindDrawer(deps, panels, signal);
+  doc.addEventListener('keydown', (event) => handleShortcut(event, els, win, panels), options);
+}
+
+/**
+ * Focus containment, backdrop and navigation dismissal for the mobile drawer.
+ * @param {SidebarDeps} deps
+ * @param {ReturnType<typeof createPanels>} panels
+ * @param {AbortSignal} signal
+ */
+function bindDrawer({ els, doc }, panels, signal) {
+  const options = { signal };
   els.menuBtn.addEventListener('click', () => panels.setDrawer(!panels.isDrawerOpen()), options);
   els.backdrop.addEventListener('click', () => panels.setDrawer(false), options);
-  doc.addEventListener('keydown', (event) => handleShortcut(event, els, win, panels), options);
+  els.sidebar.addEventListener(
+    'click',
+    (event) => {
+      if (closestOf(event.target, 'a[href]', HTMLAnchorElement)) panels.setDrawer(false);
+    },
+    options,
+  );
+  doc.addEventListener(
+    'focusin',
+    (event) => {
+      if (panels.isDrawerOpen() && !els.sidebar.contains(/** @type {Node} */ (event.target))) {
+        (drawerFocusables(els)[0] ?? els.sidebar).focus();
+      }
+    },
+    options,
+  );
+  signal.addEventListener('abort', () => panels.setDrawer(false), { once: true });
 }
 
 /**

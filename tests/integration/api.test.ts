@@ -221,7 +221,10 @@ describe('POST /api/analyze: live check', () => {
       note: 'IMD confirms.',
       sources: [{ title: 'IMD', url: 'https://mausam.imd.gov.in/' }],
     };
-    const analyzer = fakeAnalyzer({ kind: 'returns' }, { kind: 'returns', result });
+    const analyzer = fakeAnalyzer(
+      { kind: 'returns', output: validModelOutput({ domain: 'natural_disaster' }) },
+      { kind: 'returns', result },
+    );
     const res = await request(createTestApp({ analyzer }))
       .post('/api/analyze')
       .send({ text: SAMPLE_TEXT, liveCheck: true });
@@ -237,7 +240,10 @@ describe('POST /api/analyze: live check', () => {
   });
 
   it('still answers 200 with status "error" when the live check fails', async () => {
-    const analyzer = fakeAnalyzer({ kind: 'returns' }, { kind: 'throws' });
+    const analyzer = fakeAnalyzer(
+      { kind: 'returns', output: validModelOutput({ domain: 'natural_disaster' }) },
+      { kind: 'throws' },
+    );
     const res = await request(createTestApp({ analyzer }))
       .post('/api/analyze')
       .send({ text: SAMPLE_TEXT, liveCheck: true });

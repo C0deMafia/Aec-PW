@@ -246,7 +246,7 @@ export function renderActionCard(card, doc = document, { level = DEFAULT_TITLE_L
     mapsSection(b, card),
     checksDetails(b, card),
     sourceDetails(b, card),
-    card.disclaimer && e('p', { class: 'disclaimer', text: str(card.disclaimer) }),
+    card.disclaimer && e('p', { class: 'disclaimer', lang: 'en', text: str(card.disclaimer) }),
     e('p', { class: 'card-meta', lang: 'en', text: metaLine(card.meta ?? {}) }),
   );
 }

@@ -1,4 +1,4 @@
-import { buildActionCard } from '../domain/actionCard.js';
+import { buildActionCard, type BuildCardInput } from '../domain/actionCard.js';
 import { DIRECTORY, type CountryCode } from '../domain/contacts.js';
 import { matchesMagicBytes } from '../domain/fileSniff.js';
 import {
@@ -14,7 +14,7 @@ import { AppError, httpStatusOf } from '../errors.js';
 import type { Logger } from '../logger.js';
 import { cacheKey, type LruCache } from './cache.js';
 import { ModelOutputError, type GeminiAnalyzer } from './gemini.js';
-import { buildUserParts, type GeminiPart } from './prompt.js';
+import { buildLiveCheckClaims, buildUserParts, type GeminiPart } from './prompt.js';
 
 export interface AnalyzeDeps {
   analyzer: GeminiAnalyzer | undefined;
@@ -98,7 +98,14 @@ async function runLiveCheck(
   logger: Logger,
   requestId: string,
 ): Promise<LiveCheckResult> {
-  const claims = [output.summary, ...output.facts.slice(0, 5).map((f) => `${f.label}: ${f.value}`)];
+  if (output.domain === 'medical_emergency' || output.domain === 'medical_history') {
+    return {
+      status: 'skipped',
+      note: 'Live web cross-check is not used for personal medical information.',
+      sources: [],
+    };
+  }
+  const claims = buildLiveCheckClaims(output);
   try {
     const result = await analyzer.liveCheck(claims, context.place, context.signal);
     // The note is model text too: it must never carry an unverified phone number.
@@ -136,24 +143,26 @@ function callSignalFactory(timeoutMs: number, clientSignal: AbortSignal | undefi
   };
 }
 
-/**
- * Orchestrates one Intake → Action Card request:
- * cache → Gemini structuring (with retry) → verification → optional live check → card.
- */
-export async function analyzeIntake(
+/** In-flight work is scoped to the cache so separate service instances never share private cards. */
+const IN_FLIGHT = new WeakMap<LruCache<ActionCard>, Map<string, Promise<ActionCard>>>();
+
+function pendingAnalyses(cache: LruCache<ActionCard>): Map<string, Promise<ActionCard>> {
+  let pending = IN_FLIGHT.get(cache);
+  if (pending === undefined) {
+    pending = new Map();
+    IN_FLIGHT.set(cache, pending);
+  }
+  return pending;
+}
+
+/** Runs the model pipeline for a cache miss. */
+async function analyzeUncached(
   request: AnalyzeRequest,
   requestId: string,
   deps: AnalyzeDeps,
+  elapsedMs: () => number,
   clientSignal?: AbortSignal,
-): Promise<AnalyzeOutcome> {
-  const now = deps.now ?? Date.now;
-  const started = now();
-  assertFilesMatchTypes(request);
-
-  const key = cacheKey(request);
-  const cached = fromCache(deps.cache, key, requestId, () => now() - started);
-  if (cached !== undefined) return { card: cached, cached: true };
-
+): Promise<ActionCard> {
   const analyzer = deps.analyzer;
   if (analyzer === undefined) throw new AppError('AI_UNAVAILABLE');
 
@@ -167,14 +176,6 @@ export async function analyzeIntake(
   });
   const output = await structureWithRetry(analyzer, parts, callSignal(), deps.logger, requestId);
 
-  const verification = runVerification({
-    output,
-    userText: request.text ?? '',
-    hasFiles: request.files.length > 0,
-    country: request.country,
-    language: request.language,
-  });
-
   const liveCheck = request.liveCheck
     ? await runLiveCheck(
         analyzer,
@@ -185,17 +186,61 @@ export async function analyzeIntake(
       )
     : SKIPPED_LIVE_CHECK;
 
-  const card = buildActionCard({
+  return verifiedCard(request, output, liveCheck, { requestId, model: analyzer.model, latencyMs: elapsedMs() });
+}
+
+function verifiedCard(
+  request: AnalyzeRequest,
+  output: ModelOutput,
+  liveCheck: LiveCheckResult,
+  meta: BuildCardInput['meta'],
+): ActionCard {
+  const verification = runVerification({
+    output,
+    userText: request.text ?? '',
+    hasFiles: request.files.length > 0,
+    country: request.country,
+    language: request.language,
+  });
+  return buildActionCard({
     output,
     verification,
     country: request.country,
     outputLanguage: request.language,
     location: request.location,
     liveCheck,
-    meta: { requestId, model: analyzer.model, latencyMs: now() - started },
+    meta,
   });
+}
 
-  // A failed live check is transient: do not pin it in the cache for the whole TTL.
-  if (liveCheck.status !== 'error') deps.cache.set(key, card);
-  return { card, cached: false };
+/** Orchestrates an Intake, sharing identical cache misses until the pipeline settles. */
+export async function analyzeIntake(
+  request: AnalyzeRequest,
+  requestId: string,
+  deps: AnalyzeDeps,
+  clientSignal?: AbortSignal,
+): Promise<AnalyzeOutcome> {
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const elapsedMs = () => now() - started;
+  assertFilesMatchTypes(request);
+  const key = cacheKey(request);
+  const cached = fromCache(deps.cache, key, requestId, elapsedMs);
+  if (cached !== undefined) return { card: cached, cached: true };
+  const pending = pendingAnalyses(deps.cache);
+  const existing = pending.get(key);
+  if (existing !== undefined) {
+    const card = await existing;
+    return { card: { ...card, meta: { ...card.meta, requestId, latencyMs: elapsedMs() } }, cached: false };
+  }
+  const analysis = analyzeUncached(request, requestId, deps, elapsedMs, clientSignal);
+  pending.set(key, analysis);
+  try {
+    const card = await analysis;
+    // A failed live check is transient: do not pin it in the cache for the whole TTL.
+    if (card.liveCheck.status !== 'error') deps.cache.set(key, card);
+    return { card, cached: false };
+  } finally {
+    pending.delete(key);
+  }
 }

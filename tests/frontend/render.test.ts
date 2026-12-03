@@ -20,6 +20,13 @@ import { makeCard } from './fixtures.js';
 
 const XSS = '<img src=x onerror=alert(1)>';
 
+it('marks the English disclaimer inside a Hindi card with its own language', () => {
+  const card = makeCard();
+  const root = renderActionCard({ ...card, meta: { ...card.meta, outputLanguage: 'hi' } });
+  expect(root.lang).toBe('hi');
+  expect(root.querySelector('.disclaimer')?.getAttribute('lang')).toBe('en');
+});
+
 function sectionByTitle(root: HTMLElement, title: string): HTMLElement {
   const heading = Array.from(root.querySelectorAll('h4')).find((h) => h.textContent?.startsWith(title));
   if (!heading) throw new Error(`Section "${title}" not rendered`);

@@ -35,7 +35,7 @@ export function detectPromptInjection(text: string): boolean {
 
 /** Medication dose like "500 mg" or "2 tablets". Volumes of water/ORS/fluids are first aid, not doses. */
 const DOSAGE_RE =
-  /\b\d+(?:[.,]\d+)?\s?(?:mg|mcg|µg|g|ml|units?|iu|tablets?|tabs?|pills?|capsules?|drops?|puffs?)\b(?!\s*(?:of\s+)?(?:clean\s+|drinking\s+)?(?:water|ors|fluids?|liquids?)\b)/giu;
+  /(?<![\p{L}\p{N}])\p{N}+(?:[.,]\p{N}+)?\s*(?:টি\s*)?(?:mg|mcg|µg|g|ml|units?|iu|tablets?|tabs?|pills?|capsules?|drops?|puffs?|मिलीग्राम|मिलिग्राम|ग्राम|गोली|गोलियां|गोलियाँ|गोळ्या|मि\.?\s*ली\.?|मिलीलीटर|टैबलेट|ট্যাবলেট|মিলিগ্রাম|গ্রাম|মিলিলিটার)(?![\p{L}\p{M}])(?!\.?\s*(?:of\s+)?(?:clean\s+|drinking\s+)?(?:water|ors|fluids?|liquids?|पानी|ओआरएस)(?![\p{L}\p{M}]))/giu;
 
 /** Replaces medication doses in model-written advice (the app never prescribes). */
 export function stripDosages(text: string): GuardResult {
@@ -50,12 +50,22 @@ export function stripDosages(text: string): GuardResult {
 /* --------------------------- phone numbers --------------------------- */
 
 /** Digits introduced by a calling verb ("call 9876…"), and any long digit run that looks like a phone number. */
-const PHONE_CONTEXT_RE =
-  /\b(call|dial|phone|contact|ring|helpline|hotline|number|tel)\b([^\p{N}+\n]{0,20})(\+?\p{N}[\p{N}\s-]{1,15}\p{N})/giu;
+const LOCAL_CALL_VERBS = 'कॉल|फोन|फ़ोन|संपर्क|কল|ফোন';
+const CALL_VERBS = `\\b(?:call|dial|phone|contact|ring|helpline|hotline|number|tel)\\b|${LOCAL_CALL_VERBS}`;
+const PHONE_CONTEXT_RE = new RegExp(`(${CALL_VERBS})([^\\p{N}+\\n]{0,20})(\\+?\\p{N}[\\p{N}\\s-]{1,15}\\p{N})`, 'giu');
+const PHONE_SUFFIX_RE = new RegExp(
+  `(\\+?\\p{N}[\\p{N}\\s-]{1,15}\\p{N})([^\\p{N}+\\n]{0,20})(${LOCAL_CALL_VERBS})`,
+  'gu',
+);
 const LONG_DIGITS_RE = /\+?\p{N}[\p{N}\s-]{6,}\p{N}/gu;
 const LEADING_NUMBER_RE = /^\+?\p{N}+/u;
 
-const digitsOf = (raw: string): string => raw.replace(/[^\p{N}]/gu, '');
+const DEVANAGARI_ZERO = '०'.charCodeAt(0);
+const BENGALI_ZERO = '০'.charCodeAt(0);
+const digitsOf = (raw: string): string =>
+  raw
+    .replace(/[^\p{N}]/gu, '')
+    .replace(/[०-९০-৯]/gu, (digit) => String(digit.charCodeAt(0) - (digit >= '০' ? BENGALI_ZERO : DEVANAGARI_ZERO)));
 
 /**
  * Redacts any phone-like number that is not in the verified directory for the
@@ -70,11 +80,16 @@ export function redactUnknownNumbers(text: string, country: CountryCode): GuardR
     if (isAllowed(num)) return match;
     // "Call 911 2 times": the verified number is the first token; the rest is ordinary text.
     const firstToken = LEADING_NUMBER_RE.exec(num)?.[0] ?? '';
-    if (!firstToken.startsWith('+') && allowed.has(firstToken)) return match;
+    if (!firstToken.startsWith('+') && allowed.has(digitsOf(firstToken))) return match;
     changed = true;
     return `${verb}${gap}${REDACTED_NUMBER}`;
   });
-  const result = afterVerbs.replace(LONG_DIGITS_RE, (num) => {
+  const beforeVerbs = afterVerbs.replace(PHONE_SUFFIX_RE, (match, num: string, gap: string, verb: string) => {
+    if (isAllowed(num)) return match;
+    changed = true;
+    return `${REDACTED_NUMBER}${gap}${verb}`;
+  });
+  const result = beforeVerbs.replace(LONG_DIGITS_RE, (num) => {
     if (isAllowed(num)) return num;
     changed = true;
     return REDACTED_NUMBER;

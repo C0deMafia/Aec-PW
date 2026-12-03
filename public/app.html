@@ -67,7 +67,7 @@
       </header>
       <div id="sidebar-backdrop" class="backdrop" hidden></div>
 
-      <nav id="sidebar" class="sidebar" aria-label="Workspace">
+      <nav id="sidebar" class="sidebar" aria-label="Workspace" tabindex="-1">
         <div class="brand-card">
           <button type="button" id="brand-btn" class="brand-btn" aria-expanded="false" aria-controls="quick-settings">
             <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
@@ -97,8 +97,14 @@
             <path d="m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z" />
           </svg>
           <label for="search" class="visually-hidden">Search samples and recent Action Cards</label>
-          <input type="search" id="search" placeholder="Search…" autocomplete="off" aria-keyshortcuts="/" />
-          <kbd aria-hidden="true">/</kbd>
+          <input
+            type="search"
+            id="search"
+            placeholder="Search…"
+            autocomplete="off"
+            aria-keyshortcuts="Control+K Meta+K"
+          />
+          <kbd aria-hidden="true">Ctrl/⌘ K</kbd>
         </div>
 
         <ul class="nav-list">

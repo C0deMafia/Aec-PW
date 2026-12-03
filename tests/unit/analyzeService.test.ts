@@ -60,6 +60,77 @@ describe('assertFilesMatchTypes', () => {
 });
 
 describe('analyzeIntake', () => {
+  it('coalesces concurrent identical misses and preserves each request id', async () => {
+    const analyzer = fakeAnalyzer();
+    const d = deps(analyzer);
+    const body = request({ text: SAMPLE_TEXT });
+    const [first, second] = await Promise.all([analyzeIntake(body, 'first', d), analyzeIntake(body, 'second', d)]);
+    expect(analyzer.structureCalls).toHaveLength(1);
+    expect(first.card.meta.requestId).toBe('first');
+    expect(second.card.meta.requestId).toBe('second');
+    expect(second.card.summary).toBe(first.card.summary);
+    expect(first.cached).toBe(false);
+    expect(second.cached).toBe(false);
+  });
+
+  it('removes failed in-flight work so a later request can succeed', async () => {
+    const analyzer = fakeAnalyzer({ kind: 'genericError' });
+    const d = deps(analyzer);
+    const body = request({ text: SAMPLE_TEXT });
+    const failed = await Promise.allSettled([analyzeIntake(body, 'first', d), analyzeIntake(body, 'second', d)]);
+    expect(failed.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+    expect(analyzer.structureCalls).toHaveLength(1);
+    analyzer.structure = fakeAnalyzer().structure;
+    expect((await analyzeIntake(body, 'third', d)).card.meta.requestId).toBe('third');
+  });
+
+  it('keeps different requests and different service caches independent', async () => {
+    const analyzer = fakeAnalyzer();
+    const d = deps(analyzer);
+    await Promise.all([
+      analyzeIntake(request({ text: 'Fire' }), 'one', d),
+      analyzeIntake(request({ text: 'Flood' }), 'two', d),
+      analyzeIntake(request({ text: 'Fire' }), 'three', deps(analyzer)),
+    ]);
+    expect(analyzer.structureCalls).toHaveLength(3);
+  });
+
+  it.each(['medical_emergency', 'medical_history'] as const)('never searches %s cards', async (domain) => {
+    const analyzer = fakeAnalyzer({ kind: 'returns', output: validModelOutput({ domain }) });
+    const { card } = await analyzeIntake(request({ text: SAMPLE_TEXT, liveCheck: true }), 'r', deps(analyzer));
+    expect(card.liveCheck).toEqual({
+      status: 'skipped',
+      note: 'Live web cross-check is not used for personal medical information.',
+      sources: [],
+    });
+    expect(analyzer.liveCheckCalls).toHaveLength(0);
+    expect(card.verification.checks.some((check) => check.id === 'live_check')).toBe(false);
+  });
+
+  it('redacts private facts and contact details before calling the search analyzer', async () => {
+    const analyzer = fakeAnalyzer({
+      kind: 'returns',
+      output: validModelOutput({
+        domain: 'natural_disaster',
+        summary: 'Flood warning for Alice. Updates: 9876543210, alice@example.org',
+        facts: [
+          { label: 'Name', value: 'Alice', evidence: 'Alice', confidence: 1 },
+          { label: 'Medication', value: 'Insulin', evidence: 'Insulin', confidence: 1 },
+          { label: 'Event', value: 'Flood warning', evidence: 'Flood warning', confidence: 1 },
+        ],
+      }),
+    });
+    const { card } = await analyzeIntake(
+      request({ text: 'Flood warning for Alice', liveCheck: true }),
+      'r',
+      deps(analyzer),
+    );
+    expect(analyzer.liveCheckCalls[0]?.claims).toEqual([
+      'Flood warning for [redacted]. Updates: [redacted], [redacted]',
+      'Event: Flood warning',
+    ]);
+    expect(card.facts[0]?.value).toBe('Alice');
+  });
   it('measures latency with the injected clock and records the model name', async () => {
     const { card, cached } = await analyzeIntake(request({ text: SAMPLE_TEXT }), 'req-1', deps(fakeAnalyzer()));
     expect(cached).toBe(false);
@@ -154,19 +225,22 @@ describe('analyzeIntake', () => {
   });
 
   it('degrades to status "error" when the live check rejects with a non-Error', async () => {
-    const analyzer = fakeAnalyzer();
+    const analyzer = fakeAnalyzer({ kind: 'returns', output: validModelOutput({ domain: 'natural_disaster' }) });
     analyzer.liveCheck = () => Promise.reject(new Map());
     const { card } = await analyzeIntake(request({ text: SAMPLE_TEXT, liveCheck: true }), 'r', deps(analyzer));
     expect(card.liveCheck.status).toBe('error');
   });
 
   it('sends the summary and at most 5 facts to the live check', async () => {
-    const fact = { label: 'Age', value: '67', evidence: '67 years old', confidence: 0.9 };
-    const analyzer = fakeAnalyzer({ kind: 'returns', output: validModelOutput({ facts: Array(8).fill(fact) }) });
+    const fact = { label: 'Warning', value: 'Flood', evidence: 'Flood', confidence: 0.9 };
+    const analyzer = fakeAnalyzer({
+      kind: 'returns',
+      output: validModelOutput({ domain: 'natural_disaster', summary: 'Flood alert', facts: Array(8).fill(fact) }),
+    });
     await analyzeIntake(request({ text: SAMPLE_TEXT, liveCheck: true, country: 'GB' }), 'r', deps(analyzer));
     expect(analyzer.liveCheckCalls).toHaveLength(1);
     expect(analyzer.liveCheckCalls[0]?.countryName).toBe('United Kingdom');
-    expect(analyzer.liveCheckCalls[0]?.claims).toEqual([validModelOutput().summary, ...Array(5).fill('Age: 67')]);
+    expect(analyzer.liveCheckCalls[0]?.claims).toEqual(['Flood alert', ...Array(5).fill('Warning: Flood')]);
   });
 
   it('only trusts sourceText evidence when files were attached', async () => {
@@ -192,7 +266,10 @@ describe('analyzeIntake', () => {
 
 describe('analyzeIntake: live check robustness', () => {
   it('does not cache a card whose live check failed', async () => {
-    const analyzer = fakeAnalyzer({ kind: 'returns' }, { kind: 'throws' });
+    const analyzer = fakeAnalyzer(
+      { kind: 'returns', output: validModelOutput({ domain: 'natural_disaster' }) },
+      { kind: 'throws' },
+    );
     const d = deps(analyzer);
     const body = request({ text: SAMPLE_TEXT, liveCheck: true });
     const first = await analyzeIntake(body, 'r1', d);
@@ -203,7 +280,7 @@ describe('analyzeIntake: live check robustness', () => {
 
   it('redacts unverified phone numbers from the live check note', async () => {
     const analyzer = fakeAnalyzer(
-      { kind: 'returns' },
+      { kind: 'returns', output: validModelOutput({ domain: 'natural_disaster' }) },
       {
         kind: 'returns',
         result: { status: 'corroborated', note: 'Call control room 9876543210 for updates.', sources: [] },

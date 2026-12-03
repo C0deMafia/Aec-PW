@@ -10,7 +10,7 @@ import {
   type Severity,
 } from './schema.js';
 import { squish, truncate } from './text.js';
-import type { VerificationResult } from './verify.js';
+import { overallStatus, type VerificationResult } from './verify.js';
 
 export const DISCLAIMER =
   'LifeBridge is an AI assistant, not a medical professional or emergency service. ' +
@@ -97,26 +97,43 @@ export function buildSmsText(input: {
 
 const clip = (s: string): string => truncate(s, OUTPUT_LIMITS.fieldChars);
 
+/** Includes live evidence in the report without mutating deterministic verification. */
+function cardReport({ verification, liveCheck }: BuildCardInput): VerificationResult['report'] {
+  const checks = [...verification.report.checks];
+  if (liveCheck.status !== 'skipped') {
+    checks.push({
+      id: 'live_check',
+      status: liveCheck.status === 'corroborated' ? 'pass' : liveCheck.status === 'contradicted' ? 'fail' : 'warn',
+      message: `Live web cross-check: ${liveCheck.status}.`,
+    });
+  }
+  return { ...verification.report, checks, status: overallStatus(checks) };
+}
+
+function cardActions(actions: VerificationResult['actions']): ActionCard['actions'] {
+  // +1 leaves room for the "call now" step the escalation check may prepend.
+  return actions.slice(0, OUTPUT_LIMITS.actions + 1).map((action) => ({
+    ...action,
+    instruction: clip(action.instruction),
+    rationale: clip(action.rationale),
+  }));
+}
+
+function cardFacts(facts: VerificationResult['facts']): ActionCard['facts'] {
+  return facts.slice(0, OUTPUT_LIMITS.facts).map((fact) => ({
+    ...fact,
+    label: truncate(fact.label, OUTPUT_LIMITS.labelChars),
+    value: clip(fact.value),
+    evidence: truncate(fact.evidence, OUTPUT_LIMITS.evidenceChars),
+  }));
+}
+
 /** Assembles the final, size-bounded Action Card returned by the API. */
 export function buildActionCard(input: BuildCardInput): ActionCard {
   const { output, verification, country, location } = input;
   const contacts = resolveContacts(country, verification.services);
-  // +1 leaves room for the "call now" step the escalation check may prepend.
-  const actions = verification.actions.slice(0, OUTPUT_LIMITS.actions + 1).map((a) => ({
-    ...a,
-    instruction: clip(a.instruction),
-    rationale: clip(a.rationale),
-  }));
+  const actions = cardActions(verification.actions);
   const summary = clip(verification.summary);
-
-  const report = { ...verification.report, checks: [...verification.report.checks] };
-  if (input.liveCheck.status !== 'skipped') {
-    report.checks.push({
-      id: 'live_check',
-      status: input.liveCheck.status === 'corroborated' ? 'pass' : 'warn',
-      message: `Live web cross-check: ${input.liveCheck.status}.`,
-    });
-  }
 
   return {
     domain: output.domain,
@@ -124,17 +141,12 @@ export function buildActionCard(input: BuildCardInput): ActionCard {
     summary,
     detectedLanguage: truncate(output.detectedLanguage, OUTPUT_LIMITS.detectedLanguageChars),
     sourceText: truncate(output.sourceText, OUTPUT_LIMITS.sourceTextChars),
-    facts: verification.facts.slice(0, OUTPUT_LIMITS.facts).map((f) => ({
-      ...f,
-      label: truncate(f.label, OUTPUT_LIMITS.labelChars),
-      value: clip(f.value),
-      evidence: truncate(f.evidence, OUTPUT_LIMITS.evidenceChars),
-    })),
+    facts: cardFacts(verification.facts),
     actions,
     redFlags: verification.redFlags.slice(0, OUTPUT_LIMITS.redFlags).map(clip),
     missingInformation: verification.missingInformation.slice(0, OUTPUT_LIMITS.missingInformation).map(clip),
     contacts,
-    verification: report,
+    verification: cardReport(input),
     liveCheck: input.liveCheck,
     smsText: buildSmsText({
       severity: output.severity,

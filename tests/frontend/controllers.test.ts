@@ -229,6 +229,44 @@ describe('createAttachments', () => {
     vi.unstubAllGlobals();
   });
 
+  it('rejects unsupported, oversized, empty and excess images before any decoding or reading', async () => {
+    const decode = vi.fn();
+    vi.stubGlobal('createImageBitmap', decode);
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL');
+    const { attachments, status } = setup();
+    await attachments.add([
+      new File(['svg'], 'bad.svg', { type: 'image/svg+xml' }),
+      new File(['x'.repeat(LIMITS.maxFileBytes + 1)], 'large.png', { type: 'image/png' }),
+      new File([], 'empty.png', { type: 'image/png' }),
+      ...Array.from({ length: LIMITS.maxFiles }, (_, i) => pdf(`${i}.pdf`)),
+      new File(['png'], 'excess.png', { type: 'image/png' }),
+    ]);
+    expect(attachments.count()).toBe(LIMITS.maxFiles);
+    expect(decode).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(status.showError).toHaveBeenLastCalledWith(expect.stringContaining('excess.png: you can attach up to 4'));
+    vi.unstubAllGlobals();
+  });
+
+  it('checks prepared image sizes again before attaching', async () => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 2000, height: 2000, close: vi.fn() })),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
+      callback(new Blob(['x'.repeat(LIMITS.maxFileBytes + 1)], { type: 'image/jpeg' })),
+    );
+    const { attachments, status } = setup();
+    await attachments.add([new File(['png'], 'photo.png', { type: 'image/png' })]);
+    expect(attachments.count()).toBe(0);
+    expect(status.showError).toHaveBeenLastCalledWith(expect.stringContaining('photo.jpg:'));
+    vi.unstubAllGlobals();
+  });
+
   it('attaches nothing when the file input reports no file list', async () => {
     const { els, attachments } = setup();
     Object.defineProperty(els.fileInput, 'files', { value: null, configurable: true });

@@ -81,9 +81,11 @@ export function parseLiveCheck(
 ): LiveCheckResult {
   const body = (text ?? '').trim();
   const match = STATUS_RE.exec(body)?.[1];
-  const status = match === undefined ? 'inconclusive' : (match.toLowerCase() as LiveCheckResult['status']);
+  const sources = groundingSources(chunks);
+  const claimedStatus = match === undefined ? 'inconclusive' : (match.toLowerCase() as LiveCheckResult['status']);
+  const status = claimedStatus === 'corroborated' && sources.length === 0 ? 'inconclusive' : claimedStatus;
   const note = truncate(body.replace(STATUS_RE, '').trim(), MAX_NOTE_CHARS) || 'No explanation returned.';
-  return { status, note, sources: groundingSources(chunks) };
+  return { status, note, sources };
 }
 
 /** Parses the structured call text into JSON, tolerating a stray Markdown fence. */

@@ -84,8 +84,19 @@ describe('parseLiveCheck', () => {
     ['status: contradicted - no such alert exists', 'contradicted'],
     ['STATUS:INCONCLUSIVE', 'inconclusive'],
   ] as const)('reads the status from %j', (text, status) => {
-    expect(parseLiveCheck(text, undefined).status).toBe(status);
+    expect(parseLiveCheck(text, [{ web: { uri: 'https://example.org/advisory' } }]).status).toBe(status);
   });
+
+  it.each([undefined, [], [{ web: { uri: 'javascript:alert(1)' } }]])(
+    'downgrades corroboration without usable grounding sources (%j)',
+    (chunks) => {
+      expect(parseLiveCheck('STATUS: CORROBORATED\nAn unsupported claim.', chunks)).toEqual({
+        status: 'inconclusive',
+        note: 'An unsupported claim.',
+        sources: [],
+      });
+    },
+  );
 
   it('strips the status line from the note', () => {
     expect(parseLiveCheck('STATUS: CORROBORATED\nIMD issued a red alert.', []).note).toBe('IMD issued a red alert.');
@@ -298,7 +309,7 @@ describe('createGeminiAnalyzer model routing', () => {
       .mockResolvedValueOnce({ text: 'STATUS: CORROBORATED\nYes.', candidates: [] });
     const analyzer = createGeminiAnalyzer({ apiKey: 'k', model: 'primary', liveCheckModel: 'grounded' });
     const result = await analyzer.liveCheck(['claim'], 'India', new AbortController().signal);
-    expect(result.status).toBe('corroborated');
+    expect(result.status).toBe('inconclusive');
     expect(sdk.generateContent.mock.calls.map((c) => c[0].model).slice(-2)).toEqual(['grounded', 'primary']);
   });
 });

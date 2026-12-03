@@ -593,7 +593,7 @@ describe('app.js', () => {
       await createCard();
       click('[data-nav="new"]');
       const search = byId<HTMLInputElement>('search');
-      key(document.body, '/');
+      key(document.body, 'k', { ctrlKey: true });
       expect(document.activeElement).toBe(search);
       key(byId('intake-text'), '/');
       search.value = 'chest';
@@ -632,7 +632,7 @@ describe('app.js', () => {
       expect(byId('recent-body').hidden).toBe(false);
     });
 
-    it('runs the mobile drawer: open, Escape, backdrop, "/" and navigation close it', async () => {
+    it('runs the mobile drawer: open, Escape, backdrop, Ctrl+K and navigation close it', async () => {
       await boot(() => json(200, makeCard()));
       const menu = byId('menu-btn');
       const sidebar = byId('sidebar');
@@ -647,7 +647,7 @@ describe('app.js', () => {
       byId('sidebar-backdrop').click();
       expect(byId('sidebar-backdrop').hidden).toBe(true);
       vi.stubGlobal('matchMedia', () => ({ matches: true }));
-      key(document.body, '/');
+      key(document.body, 'k', { ctrlKey: true });
       expect(sidebar.classList.contains('is-open')).toBe(true);
       click('[data-nav="samples"]');
       expect(sidebar.classList.contains('is-open')).toBe(false);

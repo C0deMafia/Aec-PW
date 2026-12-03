@@ -180,11 +180,12 @@ describe('buildActionCard', () => {
     const card = buildActionCard(cardInput());
     expect(card.liveCheck).toEqual(SKIPPED);
     expect(card.verification.checks.some((c) => c.id === 'live_check')).toBe(false);
+    expect(card.verification.status).toBe('verified');
   });
 
   it.each([
     ['corroborated', 'pass'],
-    ['contradicted', 'warn'],
+    ['contradicted', 'fail'],
     ['inconclusive', 'warn'],
     ['error', 'warn'],
   ] as const)('appends a live_check check (%s → %s)', (status, checkStatus) => {
@@ -192,6 +193,7 @@ describe('buildActionCard', () => {
     const input = cardInput(validModelOutput(), { liveCheck });
     const card = buildActionCard(input);
     expect(card.liveCheck).toBe(liveCheck);
+    expect(card.verification.status).toBe(status === 'contradicted' ? 'needs_review' : 'verified');
     expect(card.verification.checks.at(-1)).toEqual({
       id: 'live_check',
       status: checkStatus,
@@ -199,5 +201,13 @@ describe('buildActionCard', () => {
     });
     // The verification report passed in is not mutated.
     expect(input.verification.report.checks.some((c) => c.id === 'live_check')).toBe(false);
+    expect(input.verification.report.status).toBe('verified');
+  });
+
+  it('preserves a deterministic review requirement after corroboration', () => {
+    const input = cardInput(validModelOutput({ facts: [] }), {
+      liveCheck: { status: 'corroborated', note: 'n', sources: [] },
+    });
+    expect(buildActionCard(input).verification.status).toBe('needs_review');
   });
 });

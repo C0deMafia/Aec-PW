@@ -79,15 +79,17 @@ const encodeAll = (files) =>
   );
 
 /**
- * Prepares and validates new files against the limits and the files already attached.
+ * Validates before decoding, then checks the prepared files against the same limits.
  * @param {ArrayLike<File>} fileList
  * @param {number} attached
  * @param {Limits} limits
  * @param {Document} doc
  */
 async function checkFiles(fileList, attached, limits, doc) {
-  const prepared = await Promise.all(Array.from(fileList, (file) => prepare(file, limits.allowedMimeTypes, doc)));
-  return validateFiles(prepared, attached, limits);
+  const initial = validateFiles(fileList, attached, limits);
+  const prepared = await Promise.all(initial.accepted.map(({ file }) => prepare(file, limits.allowedMimeTypes, doc)));
+  const result = validateFiles(prepared, attached, limits);
+  return { accepted: result.accepted, errors: [...initial.errors, ...result.errors] };
 }
 
 /**
