@@ -10,7 +10,7 @@ import {
   severityClass,
   severityLabel,
 } from '../../public/js/render/labels.js';
-import { buildPlainText } from '../../public/js/render/plain-text.js';
+import { buildPlainText } from '../../public/js/render/plainText.js';
 import { renderSummaryCard } from '../../public/js/render/summary.js';
 import { safeHttpUrl, safeTel } from '../../public/js/safe.js';
 import { makeCard } from './fixtures.js';

@@ -13,32 +13,17 @@
 import { handleAsNodeRequest } from 'cloudflare:node';
 import { checkEdgeLimits, type RateLimitBinding } from './edgeRateLimit.js';
 import { createApp } from './app.js';
+import { appDepsFromConfig } from './bootstrap.js';
 import { loadConfig } from './config.js';
 import { createLogger } from './logger.js';
-import { createGeminiAnalyzer } from './services/gemini.js';
 
 let port: number | undefined;
 
+/** Creates the Express app on first use and returns the port it listens on. */
 function start(): number {
   const config = loadConfig();
-  const analyzer =
-    config.geminiApiKey === undefined
-      ? undefined
-      : createGeminiAnalyzer({
-          apiKey: config.geminiApiKey,
-          model: config.geminiModel,
-          fallbackModels: config.geminiFallbackModels,
-          liveCheckModel: config.geminiLiveCheckModel,
-        });
-
   createApp({
-    analyzer,
-    logger: createLogger(),
-    rateLimitPerMinute: config.rateLimitPerMinute,
-    analyzeRateLimitPerMinute: config.analyzeRateLimitPerMinute,
-    cacheMaxEntries: config.cacheMaxEntries,
-    cacheTtlMs: config.cacheTtlMs,
-    geminiTimeoutMs: config.geminiTimeoutMs,
+    ...appDepsFromConfig(config, createLogger()),
     publicDir: null,
     compress: false,
     behindCloudflare: true,

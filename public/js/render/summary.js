@@ -23,6 +23,14 @@ import { list, percent, safeTel, str } from '../safe.js';
  * @typedef {import('../dom.js').Child} Child
  */
 
+/** Ids of the summary card's tool buttons; the workspace controller handles their clicks. */
+export const TOOL_IDS = Object.freeze({
+  speak: 'speak-btn',
+  copy: 'copy-btn',
+  download: 'download-btn',
+  print: 'print-btn',
+});
+
 /**
  * Profile card frame: banner, avatar, title (h2, focusable) and subtitle, then the body.
  * @param {Builders} b
@@ -171,8 +179,8 @@ export function renderSummaryCard(card, doc = document) {
     e(
       'div',
       { id: 'card-toolbar', class: 'pc-actions', role: 'group', 'aria-label': 'Share this Action Card' },
-      toolButton(b, 'copy-btn', 'copy', 'Copy SMS'),
-      toolButton(b, 'download-btn', 'download', 'Download JSON'),
+      toolButton(b, TOOL_IDS.copy, 'copy', 'Copy SMS'),
+      toolButton(b, TOOL_IDS.download, 'download', 'Download JSON'),
     ),
     about(b, card),
     contactsSection(b, card),
@@ -180,8 +188,8 @@ export function renderSummaryCard(card, doc = document) {
     e(
       'div',
       { class: 'pc-actions', role: 'group', 'aria-label': 'Listen or print' },
-      toolButton(b, 'speak-btn', 'volume', 'Read aloud', { 'aria-pressed': 'false' }),
-      toolButton(b, 'print-btn', 'printer', 'Print'),
+      toolButton(b, TOOL_IDS.speak, 'volume', 'Read aloud', { 'aria-pressed': 'false' }),
+      toolButton(b, TOOL_IDS.print, 'printer', 'Print'),
     ),
   );
 }

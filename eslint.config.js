@@ -2,6 +2,18 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
+/** Size and complexity limits shared by server and browser code. */
+const qualityRules = {
+  eqeqeq: ['error', 'always'],
+  'no-console': 'error',
+  complexity: ['error', 12],
+  'max-depth': ['error', 3],
+  'max-params': ['error', 5],
+  'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
+  'prefer-const': 'error',
+  'no-else-return': 'error',
+};
+
 export default tseslint.config(
   { ignores: ['dist/**', 'coverage/**', 'node_modules/**', '.wrangler/**'] },
   js.configs.recommended,
@@ -14,13 +26,7 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       eqeqeq: ['error', 'always'],
       'no-console': 'error',
-      // Keep modules and functions small and readable.
-      complexity: ['error', 12],
-      'max-depth': ['error', 3],
-      'max-params': ['error', 5],
-      'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
-      'prefer-const': 'error',
-      'no-else-return': 'error',
+      ...qualityRules,
     },
   },
   {

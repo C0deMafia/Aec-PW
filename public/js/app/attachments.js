@@ -1,7 +1,7 @@
 // @ts-check
 /** Files attached to the Intake: validation, the removable chip list, and encoding for the request. */
 import { elementFactory } from '../dom.js';
-import { downscaleImage, fileToBase64, formatBytes, normalizeMimeType, safeFileName, validateFiles } from '../files.js';
+import { downscaleImage, fileToBase64, formatBytes, normalizeMimeType, safeFileName, validateFiles } from './files.js';
 import { icon } from '../render/icons.js';
 
 /**
@@ -35,109 +35,151 @@ const prepare = (file, allowed) =>
     : Promise.resolve(file);
 
 /**
- * @param {{ els: Pick<Elements, 'fileList' | 'attachBtn' | 'fileInput'>, status: Status, limits: () => Limits, doc: Document }} deps
+ * Removable chip for one attached file.
+ * @param {Document} doc
+ * @param {Attachment} attachment
+ * @param {() => void} onRemove
+ * @returns {HTMLLIElement}
  */
-export function createAttachments({ els, status, limits, doc }) {
+function fileChip(doc, { file, mimeType }, onRemove) {
   const e = elementFactory(doc);
-  /** @type {Attachment[]} */
-  let files = [];
-  let nextId = 1;
+  const remove = e(
+    'button',
+    { type: 'button', class: 'icon-btn file-remove', 'aria-label': `Remove ${file.name}` },
+    icon(doc, 'cross'),
+  );
+  remove.addEventListener('click', onRemove);
+  return e(
+    'li',
+    { class: 'file-chip' },
+    e('span', { class: 'file-icon', 'aria-hidden': 'true', text: fileKind(mimeType) }),
+    e(
+      'span',
+      { class: 'file-text' },
+      e('span', { class: 'file-name', text: file.name }),
+      e('span', { class: 'file-size', text: formatBytes(file.size) }),
+    ),
+    remove,
+  );
+}
 
-  /** @param {Attachment} attachment */
-  function chip({ id, file, mimeType }) {
-    const remove = e(
-      'button',
-      { type: 'button', class: 'icon-btn file-remove', 'aria-label': `Remove ${file.name}` },
-      icon(doc, 'cross'),
-    );
-    remove.addEventListener('click', () => removeFile(id));
-    return e(
-      'li',
-      { class: 'file-chip' },
-      e('span', { class: 'file-icon', 'aria-hidden': 'true', text: fileKind(mimeType) }),
-      e(
-        'span',
-        { class: 'file-text' },
-        e('span', { class: 'file-name', text: file.name }),
-        e('span', { class: 'file-size', text: formatBytes(file.size) }),
-      ),
-      remove,
-    );
-  }
+/**
+ * The attachments as base64 for POST /api/analyze.
+ * @param {readonly Attachment[]} files
+ * @returns {Promise<AnalyzeRequest['files']>}
+ */
+const encodeAll = (files) =>
+  Promise.all(
+    files.map(async ({ file, mimeType }) => ({
+      name: safeFileName(file.name),
+      mimeType,
+      data: await fileToBase64(file),
+    })),
+  );
 
-  function render() {
-    els.fileList.replaceChildren(...files.map(chip));
-  }
+/**
+ * Prepares and validates new files against the limits and the files already attached.
+ * @param {ArrayLike<File>} fileList
+ * @param {number} attached
+ * @param {Limits} limits
+ */
+async function checkFiles(fileList, attached, limits) {
+  const prepared = await Promise.all(Array.from(fileList, (file) => prepare(file, limits.allowedMimeTypes)));
+  return validateFiles(prepared, attached, limits);
+}
 
-  /**
-   * Removes one file and moves focus to the next Remove button (or the attach button).
-   * @param {number} id
-   */
-  function removeFile(id) {
-    const index = files.findIndex((attachment) => attachment.id === id);
-    const [removed] = files.splice(index, 1);
-    render();
-    const buttons = els.fileList.querySelectorAll('button');
-    (buttons[Math.min(index, files.length - 1)] ?? els.attachBtn).focus();
-    if (removed) status.announce(`Removed ${removed.file.name}.`);
-  }
+/**
+ * @typedef {{ els: Pick<Elements, 'fileList' | 'attachBtn' | 'fileInput'>, status: Status, limits: () => Limits, doc: Document }} AttachmentDeps
+ * @typedef {{ files: Attachment[], nextId: number }} AttachmentState
+ */
 
-  /**
-   * Validates and attaches files; reports rejected ones in the error alert.
-   * @param {ArrayLike<File>} fileList
-   * @returns {Promise<void>}
-   */
-  async function add(fileList) {
-    status.showError('');
-    status.setFieldError('');
-    const current = limits();
-    const prepared = await Promise.all(Array.from(fileList, (file) => prepare(file, current.allowedMimeTypes)));
-    const { accepted, errors } = validateFiles(prepared, files.length, current);
-    for (const item of accepted) files.push({ id: nextId++, ...item });
-    render();
-    if (errors.length) status.showError(errors.join(' '));
-    if (accepted.length)
-      status.announce(`${accepted.length} file(s) attached. ${files.length} of ${current.maxFiles} used.`);
-  }
+/**
+ * Re-renders the chip list.
+ * @param {AttachmentDeps} deps
+ * @param {AttachmentState} state
+ */
+function renderChips(deps, state) {
+  deps.els.fileList.replaceChildren(
+    ...state.files.map((item) => fileChip(deps.doc, item, () => removeFile(deps, state, item.id))),
+  );
+}
 
-  /** @param {string} name Drops attachments with this file name (e.g. before re-adding a sample image). */
-  function removeByName(name) {
-    files = files.filter((attachment) => attachment.file.name !== name);
-  }
+/**
+ * Removes one file and moves focus to the next Remove button (or the attach button).
+ * @param {AttachmentDeps} deps
+ * @param {AttachmentState} state
+ * @param {number} id
+ */
+function removeFile(deps, state, id) {
+  const { files } = state;
+  const index = files.findIndex((attachment) => attachment.id === id);
+  const [removed] = files.splice(index, 1);
+  renderChips(deps, state);
+  const buttons = deps.els.fileList.querySelectorAll('button');
+  (buttons[Math.min(index, files.length - 1)] ?? deps.els.attachBtn).focus();
+  if (removed) deps.status.announce(`Removed ${removed.file.name}.`);
+}
 
-  function clear() {
-    files = [];
-    render();
-  }
+/**
+ * Validates and attaches files; reports rejected ones in the error alert.
+ * @param {AttachmentDeps} deps
+ * @param {AttachmentState} state
+ * @param {ArrayLike<File>} fileList
+ * @returns {Promise<void>}
+ */
+async function addFiles(deps, state, fileList) {
+  const { status } = deps;
+  status.showError('');
+  status.setFieldError('');
+  const current = deps.limits();
+  const { accepted, errors } = await checkFiles(fileList, state.files.length, current);
+  for (const item of accepted) state.files.push({ id: state.nextId++, ...item });
+  renderChips(deps, state);
+  if (errors.length) status.showError(errors.join(' '));
+  if (accepted.length)
+    status.announce(`${accepted.length} file(s) attached. ${state.files.length} of ${current.maxFiles} used.`);
+}
 
-  /** @returns {Promise<AnalyzeRequest['files']>} The attachments as base64 for POST /api/analyze. */
-  const encode = () =>
-    Promise.all(
-      files.map(async ({ file, mimeType }) => ({
-        name: safeFileName(file.name),
-        mimeType,
-        data: await fileToBase64(file),
-      })),
-    );
-
-  function bind() {
-    els.attachBtn.addEventListener('click', () => els.fileInput.click());
-    els.fileInput.addEventListener('change', async () => {
-      await add(els.fileInput.files ?? []);
-      els.fileInput.value = '';
-    });
-  }
+/**
+ * The attachments controller.
+ * @param {AttachmentDeps} deps
+ */
+export function createAttachments(deps) {
+  const { els } = deps;
+  /** @type {AttachmentState} */
+  const state = { files: [], nextId: 1 };
+  /** @param {ArrayLike<File>} fileList Validates and attaches files. */
+  const add = (fileList) => addFiles(deps, state, fileList);
 
   return {
     add,
-    removeByName,
-    clear,
-    encode,
-    bind,
+    /** @param {string} name Drops attachments with this file name (e.g. before re-adding a sample image). */
+    removeByName(name) {
+      state.files = state.files.filter((attachment) => attachment.file.name !== name);
+    },
+    /** Removes every attachment. */
+    clear() {
+      state.files = [];
+      renderChips(deps, state);
+    },
+    /** @returns {Promise<AnalyzeRequest['files']>} The attachments as base64 for POST /api/analyze. */
+    encode: () => encodeAll(state.files),
+    /**
+     * Wires the attach button and the file input.
+     * @param {AbortSignal} signal Removes every listener when aborted.
+     */
+    bind(signal) {
+      els.attachBtn.addEventListener('click', () => els.fileInput.click(), { signal });
+      const onChange = async () => {
+        await add(els.fileInput.files ?? []);
+        els.fileInput.value = '';
+      };
+      els.fileInput.addEventListener('change', onChange, { signal });
+    },
     /** @returns {number} How many files are attached. */
-    count: () => files.length,
+    count: () => state.files.length,
     /** @returns {number} Id the next attachment gets (used to name voice notes). */
-    peekNextId: () => nextId,
+    peekNextId: () => state.nextId,
   };
 }
 

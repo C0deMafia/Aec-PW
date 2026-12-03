@@ -10,7 +10,7 @@ import {
 } from '../domain/schema.js';
 import { redactUnknownNumbers } from '../domain/guards.js';
 import { runVerification } from '../domain/verify.js';
-import { AppError } from '../errors.js';
+import { AppError, httpStatusOf } from '../errors.js';
 import type { Logger } from '../logger.js';
 import { cacheKey, type LruCache } from './cache.js';
 import { ModelOutputError, type GeminiAnalyzer } from './gemini.js';
@@ -37,9 +37,9 @@ export const MAX_ATTEMPTS = 2;
 const CONFIG_ERROR_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404]);
 
 /** Maps a Gemini SDK error to a non-retryable configuration error or a retryable upstream error. */
-export function toUpstreamError(err: unknown): AppError {
-  const status = typeof err === 'object' && err !== null ? (err as { status?: unknown }).status : undefined;
-  return typeof status === 'number' && CONFIG_ERROR_STATUSES.has(status)
+function toUpstreamError(err: unknown): AppError {
+  const status = httpStatusOf(err);
+  return status !== undefined && CONFIG_ERROR_STATUSES.has(status)
     ? new AppError('AI_UNAVAILABLE')
     : new AppError('AI_UPSTREAM_ERROR');
 }
@@ -109,6 +109,33 @@ async function runLiveCheck(
   }
 }
 
+const SKIPPED_LIVE_CHECK: LiveCheckResult = {
+  status: 'skipped',
+  note: 'Live web cross-check was not requested.',
+  sources: [],
+};
+
+/** A cached card re-labelled for this request, or `undefined` on a cache miss. */
+function fromCache(
+  cache: LruCache<ActionCard>,
+  key: string,
+  requestId: string,
+  elapsedMs: () => number,
+): ActionCard | undefined {
+  const hit = cache.get(key);
+  return hit === undefined
+    ? undefined
+    : { ...hit, meta: { ...hit.meta, requestId, cached: true, latencyMs: elapsedMs() } };
+}
+
+/** Each Gemini call stops at its own timeout, or as soon as the client disconnects. */
+function callSignalFactory(timeoutMs: number, clientSignal: AbortSignal | undefined): () => AbortSignal {
+  return () => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    return clientSignal === undefined ? timeout : AbortSignal.any([clientSignal, timeout]);
+  };
+}
+
 /**
  * Orchestrates one Intake → Action Card request:
  * cache → Gemini structuring (with retry) → verification → optional live check → card.
@@ -124,31 +151,20 @@ export async function analyzeIntake(
   assertFilesMatchTypes(request);
 
   const key = cacheKey(request);
-  const hit = deps.cache.get(key);
-  if (hit !== undefined) {
-    return {
-      cached: true,
-      card: { ...hit, meta: { ...hit.meta, requestId, cached: true, latencyMs: now() - started } },
-    };
-  }
+  const cached = fromCache(deps.cache, key, requestId, () => now() - started);
+  if (cached !== undefined) return { card: cached, cached: true };
 
   const analyzer = deps.analyzer;
   if (analyzer === undefined) throw new AppError('AI_UNAVAILABLE');
 
   const country = DIRECTORY[request.country];
+  const callSignal = callSignalFactory(deps.timeoutMs, clientSignal);
   const parts = buildUserParts({
     text: request.text,
     files: request.files,
     language: request.language,
     countryName: country.name,
   });
-
-  /** Each Gemini call stops at its timeout, or as soon as the client disconnects. */
-  const callSignal = (): AbortSignal => {
-    const timeout = AbortSignal.timeout(deps.timeoutMs);
-    return clientSignal === undefined ? timeout : AbortSignal.any([clientSignal, timeout]);
-  };
-
   const output = await structureWithRetry(analyzer, parts, callSignal(), deps.logger, requestId);
 
   const verification = runVerification({
@@ -159,7 +175,7 @@ export async function analyzeIntake(
     language: request.language,
   });
 
-  const liveCheck: LiveCheckResult = request.liveCheck
+  const liveCheck = request.liveCheck
     ? await runLiveCheck(
         analyzer,
         output,
@@ -167,7 +183,7 @@ export async function analyzeIntake(
         deps.logger,
         requestId,
       )
-    : { status: 'skipped', note: 'Live web cross-check was not requested.', sources: [] };
+    : SKIPPED_LIVE_CHECK;
 
   const card = buildActionCard({
     output,

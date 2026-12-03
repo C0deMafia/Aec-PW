@@ -52,6 +52,183 @@ function targetIndex(key, current, count) {
 }
 
 /**
+ * @typedef {object} TabsState
+ * @property {HTMLElement} root
+ * @property {HTMLElement[]} tabs
+ * @property {(HTMLElement | null)[]} panels
+ * @property {HTMLElement[]} scenes Backdrops keyed by `data-scene-key`.
+ * @property {Element | null} toggle Play/pause button.
+ * @property {number} interval
+ * @property {TabsOptions['onChange']} onChange
+ * @property {number} index Selected tab.
+ * @property {Set<string>} holds Reasons rotation is on hold (e.g. focus inside the showcase).
+ * @property {boolean} playing
+ * @property {number} remaining Time left on the current tab.
+ * @property {number} startedAt When the current timer started.
+ * @property {number} timer
+ */
+
+/** @param {TabsState} state */
+const running = (state) => state.playing && state.holds.size === 0;
+
+/**
+ * Banks the time already spent on the current tab, so a resume continues where it stopped.
+ * @param {TabsState} state
+ */
+function bankElapsed(state) {
+  if (running(state)) state.remaining = Math.max(0, state.remaining - (Date.now() - state.startedAt));
+}
+
+/**
+ * Shows the play state (classes and toggle label) and starts the timer when rotation is running.
+ * @param {TabsState} state
+ */
+function arm(state) {
+  const { root, toggle, playing, holds } = state;
+  clearTimeout(state.timer);
+  root.classList.toggle('is-playing', playing);
+  root.classList.toggle('is-held', playing && holds.size > 0);
+  if (toggle) {
+    const label = `${playing ? 'Pause' : 'Play'} automatic tab rotation`;
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('title', label);
+  }
+  if (!running(state)) return;
+  state.startedAt = Date.now();
+  state.timer = window.setTimeout(() => select(state, state.index + 1), state.remaining);
+}
+
+/**
+ * Marks tab `index` selected (roving tabindex) and shows its panel and scene.
+ * @param {TabsState} state
+ */
+function renderSelection({ tabs, panels, scenes, index }) {
+  tabs.forEach((tab, i) => {
+    const active = i === index;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const panel = panels[i];
+    if (panel) panel.hidden = !active;
+  });
+  const key = tabs[index]?.dataset.key;
+  for (const scene of scenes) scene.classList.toggle('is-active', scene.dataset.sceneKey === key);
+}
+
+/**
+ * Selects tab `next` (wrapping around) and restarts its timer.
+ * @param {TabsState} state
+ * @param {number} next
+ * @param {{ focus?: boolean }} [options]
+ */
+function select(state, next, { focus = false } = {}) {
+  state.index = wrap(next, state.tabs.length);
+  renderSelection(state);
+  const tab = state.tabs[state.index];
+  if (focus) tab?.focus();
+  state.remaining = state.interval;
+  restartProgress(tab);
+  arm(state);
+  state.onChange?.(tab?.dataset.key, state.index);
+}
+
+/**
+ * @param {TabsState} state
+ * @param {string} reason
+ */
+function hold(state, reason) {
+  if (state.holds.has(reason)) return;
+  bankElapsed(state);
+  state.holds.add(reason);
+  arm(state);
+}
+
+/**
+ * @param {TabsState} state
+ * @param {string} reason
+ */
+function release(state, reason) {
+  if (state.holds.delete(reason)) arm(state);
+}
+
+/**
+ * Pause freezes the progress bar where it is; play resumes from the same point.
+ * An explicit choice wins over a focus hold.
+ * @param {TabsState} state
+ * @param {boolean} value
+ */
+function setPlaying(state, value) {
+  if (value === state.playing && state.holds.size === 0) return;
+  bankElapsed(state);
+  state.playing = value;
+  state.holds.clear();
+  arm(state);
+}
+
+/**
+ * Keyboard, click, toggle and focus handling of the tablist.
+ * @param {TabsState} state
+ * @param {AbortSignal} signal
+ */
+function bindTabs(state, signal) {
+  const { root, tabs, toggle } = state;
+  /** @param {KeyboardEvent} event */
+  const onKeydown = (event) => {
+    const current = tabs.findIndex((tab) => tab === event.currentTarget);
+    const next = targetIndex(event.key, current, tabs.length);
+    if (next === null) return;
+    event.preventDefault();
+    select(state, next, { focus: true });
+  };
+  for (const tab of tabs) {
+    tab.addEventListener('keydown', onKeydown, { signal });
+    tab.addEventListener('click', () => select(state, tabs.indexOf(tab)), { signal });
+  }
+  toggle?.addEventListener('click', () => setPlaying(state, !state.playing), { signal });
+  root.addEventListener(
+    'focusin',
+    (event) => {
+      if (event.target !== toggle) hold(state, 'focus');
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'focusout',
+    (event) => {
+      if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) release(state, 'focus');
+    },
+    { signal },
+  );
+}
+
+/**
+ * Initial state of the tablist in `root`.
+ * @param {HTMLElement} root
+ * @param {HTMLElement[]} tabs
+ * @param {Required<Pick<TabsOptions, 'interval' | 'reducedMotion'>> & Pick<TabsOptions, 'onChange'>} options
+ * @returns {TabsState}
+ */
+function createState(root, tabs, { interval, reducedMotion, onChange }) {
+  return {
+    root,
+    tabs,
+    panels: tabs.map((tab) => root.ownerDocument.getElementById(tab.getAttribute('aria-controls') ?? '')),
+    scenes: queryAll(root, '[data-scene-key]'),
+    toggle: root.querySelector('[data-autoplay-toggle]'),
+    interval,
+    onChange,
+    index: Math.max(
+      0,
+      tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'),
+    ),
+    holds: new Set(),
+    playing: !reducedMotion,
+    remaining: interval,
+    startedAt: 0,
+    timer: 0,
+  };
+}
+
+/**
  * ARIA tablist controller (automatic activation, roving tabindex, Arrow/Home/End).
  * @param {HTMLElement} root Element containing `[role="tab"]` buttons and an optional `[data-autoplay-toggle]`.
  * @param {TabsOptions} [options]
@@ -59,150 +236,37 @@ function targetIndex(key, current, count) {
 export function initTabs(root, { interval = DEFAULT_INTERVAL, reducedMotion = false, onChange } = {}) {
   const tabs = queryAll(root, '[role="tab"]');
   if (tabs.length === 0) return null;
-  const doc = root.ownerDocument;
-  const panels = tabs.map((tab) => doc.getElementById(tab.getAttribute('aria-controls') ?? ''));
-  const scenes = queryAll(root, '[data-scene-key]');
-  const toggle = root.querySelector('[data-autoplay-toggle]');
-  /** @type {Set<string>} Reasons rotation is on hold (e.g. focus inside the showcase). */
-  const holds = new Set();
-  let index = Math.max(
-    0,
-    tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'),
-  );
-  let playing = !reducedMotion;
-  let remaining = interval;
-  let startedAt = 0;
-  let timer = 0;
-
-  root.style.setProperty('--tab-interval', `${interval}ms`);
-
-  const running = () => playing && holds.size === 0;
-  const currentKey = () => tabs[index]?.dataset.key;
-
-  /** Banks the time already spent on the current tab, so a resume continues where it stopped. */
-  function bankElapsed() {
-    if (running()) remaining = Math.max(0, remaining - (Date.now() - startedAt));
-  }
-
-  function arm() {
-    clearTimeout(timer);
-    root.classList.toggle('is-playing', playing);
-    root.classList.toggle('is-held', playing && holds.size > 0);
-    if (toggle) {
-      const label = `${playing ? 'Pause' : 'Play'} automatic tab rotation`;
-      toggle.setAttribute('aria-label', label);
-      toggle.setAttribute('title', label);
-    }
-    if (!running()) return;
-    startedAt = Date.now();
-    timer = window.setTimeout(() => select(index + 1), remaining);
-  }
-
-  /**
-   * Selects tab `next` (wrapping around) and restarts its timer.
-   * @param {number} next
-   * @param {{ focus?: boolean }} [options]
-   */
-  function select(next, { focus = false } = {}) {
-    index = wrap(next, tabs.length);
-    tabs.forEach((tab, i) => {
-      const active = i === index;
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-      const panel = panels[i];
-      if (panel) panel.hidden = !active;
-    });
-    const key = currentKey();
-    for (const scene of scenes) scene.classList.toggle('is-active', scene.dataset.sceneKey === key);
-    if (focus) tabs[index]?.focus();
-    remaining = interval;
-    restartProgress(tabs[index]);
-    arm();
-    onChange?.(key, index);
-  }
-
-  /** @param {string} reason */
-  function hold(reason) {
-    if (holds.has(reason)) return;
-    bankElapsed();
-    holds.add(reason);
-    arm();
-  }
-
-  /** @param {string} reason */
-  function release(reason) {
-    if (holds.delete(reason)) arm();
-  }
-
-  /**
-   * Pause freezes the progress bar where it is; play resumes from the same point.
-   * @param {boolean} value
-   */
-  function setPlaying(value) {
-    if (value === playing && holds.size === 0) return;
-    bankElapsed();
-    playing = value;
-    holds.clear(); // an explicit choice wins over a focus hold
-    arm();
-  }
-
-  /** @param {KeyboardEvent} event */
-  function onKeydown(event) {
-    const current = tabs.findIndex((tab) => tab === event.currentTarget);
-    const next = targetIndex(event.key, current, tabs.length);
-    if (next === null) return;
-    event.preventDefault();
-    select(next, { focus: true });
-  }
-
+  const state = createState(root, tabs, { interval, reducedMotion, onChange });
   const listeners = new AbortController();
-  const { signal } = listeners;
-  for (const tab of tabs) {
-    tab.addEventListener('keydown', onKeydown, { signal });
-    tab.addEventListener('click', () => select(tabs.indexOf(tab)), { signal });
-  }
-  toggle?.addEventListener('click', () => setPlaying(!playing), { signal });
-  root.addEventListener(
-    'focusin',
-    (event) => {
-      if (event.target !== toggle) hold('focus');
-    },
-    { signal },
-  );
-  root.addEventListener(
-    'focusout',
-    (event) => {
-      if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) release('focus');
-    },
-    { signal },
-  );
-
-  select(index);
+  root.style.setProperty('--tab-interval', `${interval}ms`);
+  bindTabs(state, listeners.signal);
+  select(state, state.index);
 
   return {
-    select,
+    /** @param {number} next @param {{ focus?: boolean }} [options] Selects tab `next` (wrapping around). */
+    select: (next, options) => select(state, next, options),
     /** @param {string} key Selects the tab with this `data-key`, if any. */
     show(key) {
       const i = tabs.findIndex((tab) => tab.dataset.key === key);
-      if (i >= 0) select(i);
+      if (i >= 0) select(state, i);
     },
-    play: () => setPlaying(true),
-    pause: () => setPlaying(false),
+    play: () => setPlaying(state, true),
+    pause: () => setPlaying(state, false),
     /** @returns {number} */
     get index() {
-      return index;
+      return state.index;
     },
     /** @returns {string | undefined} `data-key` of the selected tab. */
     get key() {
-      return currentKey();
+      return tabs[state.index]?.dataset.key;
     },
     /** @returns {boolean} */
     get playing() {
-      return playing;
+      return state.playing;
     },
     /** Stops the timer and removes every listener. */
     destroy() {
-      clearTimeout(timer);
+      clearTimeout(state.timer);
       listeners.abort();
     },
   };

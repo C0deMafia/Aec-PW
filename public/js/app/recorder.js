@@ -1,6 +1,6 @@
 // @ts-check
 /** Minimal MediaRecorder wrapper for voice Intakes. */
-import { errorName } from './safe.js';
+import { errorName } from '../safe.js';
 
 /** Hard limit for one voice note. */
 export const MAX_RECORDING_MS = 120_000;

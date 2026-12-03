@@ -4,9 +4,9 @@
  * The accepted MIME types and size limits come from GET /api/config (`limits`).
  */
 
-import { lookup } from './safe.js';
+import { lookup } from '../safe.js';
 
-/** @typedef {import('./types.js').Limits} Limits */
+/** @typedef {import('../types.js').Limits} Limits */
 
 /** Images over either bound are re-encoded as JPEG before upload. */
 const DOWNSCALE = Object.freeze({ maxEdge: 1600, maxBytes: 1.5 * 1024 * 1024, quality: 0.85 });

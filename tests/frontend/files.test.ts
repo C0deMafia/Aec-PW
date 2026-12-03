@@ -10,9 +10,9 @@ import {
   scaledSize,
   shouldDownscale,
   validateFiles,
-} from '../../public/js/files.js';
-import { SAMPLES, drawSampleImage } from '../../public/js/samples.js';
-import { describeMicError, pickMimeType } from '../../public/js/recorder.js';
+} from '../../public/js/app/files.js';
+import { SAMPLES, drawSampleImage } from '../../public/js/app/samples.js';
+import { describeMicError, pickMimeType } from '../../public/js/app/recorder.js';
 
 const MB = 1024 * 1024;
 /** The limits GET /api/config serves. */

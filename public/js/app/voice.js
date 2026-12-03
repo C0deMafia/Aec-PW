@@ -3,7 +3,7 @@
  * The Record voice note toggle. The accessible name stays "Record voice note"; the state is exposed
  * through aria-pressed. A finished recording is attached like any other file.
  */
-import { MAX_RECORDING_MS, describeMicError, isRecordingSupported, startRecording } from '../recorder.js';
+import { MAX_RECORDING_MS, describeMicError, isRecordingSupported, startRecording } from './recorder.js';
 
 /**
  * @typedef {import('./attachments.js').Attachments} Attachments
@@ -14,6 +14,8 @@ import { MAX_RECORDING_MS, describeMicError, isRecordingSupported, startRecordin
 const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
+/** Seconds always show two digits, e.g. `0:05`. */
+const SECOND_DIGITS = 2;
 
 /**
  * Elapsed time as `m:ss`.
@@ -21,7 +23,7 @@ const SECONDS_PER_MINUTE = 60;
  * @returns {string}
  */
 export const clock = (ms) =>
-  `${Math.floor(ms / MS_PER_MINUTE)}:${String(Math.floor(ms / MS_PER_SECOND) % SECONDS_PER_MINUTE).padStart(2, '0')}`;
+  `${Math.floor(ms / MS_PER_MINUTE)}:${String(Math.floor(ms / MS_PER_SECOND) % SECONDS_PER_MINUTE).padStart(SECOND_DIGITS, '0')}`;
 
 /**
  * File extension for a recorded audio type.
@@ -35,89 +37,108 @@ export function audioExtension(mimeType) {
 }
 
 /**
- * @param {{ els: Pick<Elements, 'recordBtn' | 'recordLabel' | 'recordTimer'>, status: Status, attachments: Attachments }} deps
+ * @typedef {{ els: Pick<Elements, 'recordBtn' | 'recordLabel' | 'recordTimer'>, status: Status, attachments: Attachments }} VoiceDeps
+ * @typedef {{ stop: () => Promise<Blob>, attached: Promise<void> }} Recording
+ * @typedef {{ starting: boolean, recording: Recording | null }} VoiceState `starting` is true while the permission prompt is open.
  */
-export function createVoiceNote({ els, status, attachments }) {
-  /** True while the microphone permission prompt is open. */
-  let starting = false;
-  /** @type {{ stop: () => Promise<Blob>, attached: Promise<void> } | null} */
-  let recording = null;
 
+/**
+ * The record button's pressed state and the elapsed-time label.
+ * @param {VoiceDeps['els']} els
+ */
+function createRecordUi(els) {
   /** @param {number} elapsedMs */
   const showElapsed = (elapsedMs) => {
     els.recordTimer.textContent = `Recording ${clock(elapsedMs)} / ${clock(MAX_RECORDING_MS)}`;
   };
-
   /** @param {boolean} active */
-  function setRecordingUi(active) {
+  const setActive = (active) => {
     els.recordBtn.setAttribute('aria-pressed', String(active));
     els.recordTimer.hidden = !active;
     showElapsed(0);
-  }
+  };
+  return { showElapsed, setActive };
+}
 
-  /**
-   * Waits for the recording to end and attaches it.
-   * @param {Promise<Blob>} done
-   */
-  async function attachWhenDone(done) {
-    try {
-      const blob = await done;
-      const name = `voice-note-${attachments.peekNextId()}.${audioExtension(blob.type)}`;
-      await attachments.add([new File([blob], name, { type: blob.type })]);
-      status.announce('Recording stopped and attached as a voice note.');
-    } catch (err) {
-      status.showError(describeMicError(err));
-    } finally {
-      recording = null;
-      setRecordingUi(false);
-    }
+/**
+ * Waits for the recording to end and attaches it.
+ * @param {VoiceDeps} deps
+ * @param {ReturnType<typeof createRecordUi>} ui
+ * @param {VoiceState} state
+ * @param {Promise<Blob>} done
+ */
+async function attachWhenDone({ status, attachments }, ui, state, done) {
+  try {
+    const blob = await done;
+    const name = `voice-note-${attachments.peekNextId()}.${audioExtension(blob.type)}`;
+    await attachments.add([new File([blob], name, { type: blob.type })]);
+    status.announce('Recording stopped and attached as a voice note.');
+  } catch (err) {
+    status.showError(describeMicError(err));
+  } finally {
+    state.recording = null;
+    ui.setActive(false);
   }
+}
 
-  async function start() {
-    starting = true;
-    status.showError('');
-    try {
-      const { stop, done } = await startRecording({ onTick: showElapsed });
-      setRecordingUi(true);
-      status.announce('Recording started. Press Record voice note again to stop.');
-      recording = { stop, attached: attachWhenDone(done) };
-    } catch (err) {
-      status.showError(describeMicError(err));
-    } finally {
-      starting = false;
-    }
+/**
+ * Asks for the microphone and starts recording.
+ * @param {VoiceDeps} deps
+ * @param {ReturnType<typeof createRecordUi>} ui
+ * @param {VoiceState} state
+ */
+async function start(deps, ui, state) {
+  state.starting = true;
+  deps.status.showError('');
+  try {
+    const { stop, done } = await startRecording({ onTick: ui.showElapsed });
+    ui.setActive(true);
+    deps.status.announce('Recording started. Press Record voice note again to stop.');
+    state.recording = { stop, attached: attachWhenDone(deps, ui, state, done) };
+  } catch (err) {
+    deps.status.showError(describeMicError(err));
+  } finally {
+    state.starting = false;
   }
+}
+
+/**
+ * The voice note controller.
+ * @param {VoiceDeps} deps
+ */
+export function createVoiceNote(deps) {
+  const { els } = deps;
+  const ui = createRecordUi(els);
+  /** @type {VoiceState} */
+  const state = { starting: false, recording: null };
 
   /** Starts or stops recording; clicks while the permission prompt is open are ignored. */
   function toggle() {
-    if (recording) {
-      void recording.stop();
-      return;
-    }
-    if (!starting) void start();
-  }
-
-  /** Stops an active recording and resolves once it is attached (resolves at once when idle). */
-  async function finish() {
-    if (!recording) return;
-    const { stop, attached } = recording;
-    void stop();
-    await attached;
-  }
-
-  function bind() {
-    if (!isRecordingSupported()) {
-      els.recordBtn.disabled = true;
-      els.recordLabel.textContent = 'Voice recording not supported in this browser';
-    }
-    els.recordBtn.addEventListener('click', toggle);
+    if (state.recording) void state.recording.stop();
+    else if (!state.starting) void start(deps, ui, state);
   }
 
   return {
-    finish,
-    bind,
+    /** Stops an active recording and resolves once it is attached (resolves at once when idle). */
+    async finish() {
+      if (!state.recording) return;
+      const { stop, attached } = state.recording;
+      void stop();
+      await attached;
+    },
+    /**
+     * Wires the record button (disabled when recording is unsupported).
+     * @param {AbortSignal} signal Removes every listener when aborted.
+     */
+    bind(signal) {
+      if (!isRecordingSupported()) {
+        els.recordBtn.disabled = true;
+        els.recordLabel.textContent = 'Voice recording not supported in this browser';
+      }
+      els.recordBtn.addEventListener('click', toggle, { signal });
+    },
     /** @returns {boolean} Whether a recording is in progress. */
-    isRecording: () => recording !== null,
+    isRecording: () => state.recording !== null,
   };
 }
 

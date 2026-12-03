@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_RECORDING_MS, isRecordingSupported, startRecording } from '../../public/js/recorder.js';
+import { MAX_RECORDING_MS, isRecordingSupported, startRecording } from '../../public/js/app/recorder.js';
 import { audioExtension, clock } from '../../public/js/app/voice.js';
 import { FakeMediaRecorder, cleanNavigator, installFakeMic } from './fakes.js';
 

@@ -4,7 +4,7 @@
  * All people, places and messages below are fictional.
  */
 
-/** @typedef {import('./types.js').SampleIntake} SampleIntake */
+/** @typedef {import('../types.js').SampleIntake} SampleIntake */
 
 /** Layout of the generated "handwritten" sample document, in canvas pixels. */
 const SHEET = Object.freeze({
@@ -18,8 +18,12 @@ const SHEET = Object.freeze({
   textX: 60,
   /** Every other line shifts right by this much, like real handwriting. */
   stagger: 6,
+  /** Lines alternate between this many horizontal offsets. */
+  staggerCycle: 2,
   /** Slight per-line rotation (radians) for a hand-written wobble. */
   wobble: 0.012,
+  /** Lines cycle through tilting left, level and right. */
+  wobbleCycle: 3,
 });
 const COLORS = Object.freeze({ paper: '#fbf8ef', rule: '#c9d7e6', ink: '#1d3a8a' });
 const HANDWRITING_FONT = 'italic 34px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
@@ -145,8 +149,8 @@ export function drawSampleImage(lines, doc = document) {
   ctx.font = HANDWRITING_FONT;
   lines.forEach((line, n) => {
     ctx.save();
-    ctx.translate(SHEET.textX + (n % 2) * SHEET.stagger, SHEET.firstTextY + n * lineHeight);
-    ctx.rotate(((n % 3) - 1) * SHEET.wobble);
+    ctx.translate(SHEET.textX + (n % SHEET.staggerCycle) * SHEET.stagger, SHEET.firstTextY + n * lineHeight);
+    ctx.rotate(((n % SHEET.wobbleCycle) - 1) * SHEET.wobble);
     ctx.fillText(line, 0, 0);
     ctx.restore();
   });

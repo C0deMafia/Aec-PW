@@ -44,7 +44,7 @@ export function permissionsPolicy(_req: Request, res: Response, next: NextFuncti
  * is ignored and `req.ip` (correct on Cloud Run via `trust proxy`) is used.
  * IPv6 addresses are grouped by /56 subnet so one client cannot rotate addresses.
  */
-export function clientKey(req: Request, trustCloudflareHeader: boolean): string {
+function clientKey(req: Request, trustCloudflareHeader: boolean): string {
   const ip = (trustCloudflareHeader ? req.get('cf-connecting-ip') : undefined) ?? req.ip ?? 'unknown';
   return ipKeyGenerator(ip);
 }

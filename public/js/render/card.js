@@ -32,6 +32,9 @@ import { list, percent, safeHttpUrl, str } from '../safe.js';
  * @typedef {import('./parts.js').Builders} Builders
  */
 
+/** Id of the card title heading; the workspace moves focus to it when a card page opens. */
+export const CARD_TITLE_ID = 'card-title';
+
 const REVIEW_NOTICE =
   'Some details could not be confirmed against your input. Check items marked “please confirm” before relying on them.';
 
@@ -42,7 +45,7 @@ function header({ e, i, badge, level }, card) {
     { class: 'card-header' },
     e('p', { class: 'card-eyebrow', lang: 'en', text: 'Action Card' }),
     e(headingTag(level), {
-      id: 'card-title',
+      id: CARD_TITLE_ID,
       class: 'card-title',
       tabindex: '-1',
       lang: 'en',
@@ -172,6 +175,52 @@ function sourceDetails(b, card) {
   );
 }
 
+/** @param {Builders} b @param {ActionCard} card */
+function contactsSection({ e, section, callLink }, card) {
+  const links = list(card.contacts)
+    .map(callLink)
+    .filter((link) => link !== null);
+  if (!links.length) return null;
+  return section(
+    'contacts',
+    'Emergency contacts',
+    e('ul', { class: 'contact-list' }, ...links.map((link) => e('li', {}, link))),
+  );
+}
+
+/** @param {Builders} b @param {ActionCard} card */
+function actionsSection(b, card) {
+  const actions = list(card.actions);
+  if (!actions.length) return null;
+  return b.section(
+    'actions',
+    'What to do now',
+    b.e('ol', { class: 'action-list' }, ...actions.map((action) => actionItem(b, action))),
+  );
+}
+
+/** @param {Builders} b @param {ActionCard} card */
+function factsSection(b, card) {
+  const facts = list(card.facts);
+  if (!facts.length) return null;
+  return b.section(
+    'facts',
+    'Facts extracted from your input',
+    b.e('ul', { class: 'fact-list' }, ...facts.map((fact) => factItem(b, fact))),
+  );
+}
+
+/** @param {Builders} b @param {ActionCard} card */
+function checksDetails(b, card) {
+  const checks = list(card.verification?.checks);
+  if (!checks.length) return null;
+  return details(
+    b,
+    `Verification checks (${checks.length})`,
+    b.e('ul', { class: 'check-list' }, ...checks.map((check) => checkItem(b, check))),
+  );
+}
+
 /**
  * Builds the full Action Card element. Pure: no globals besides `doc`, no side effects.
  * @param {ActionCard} card API response from POST /api/analyze.
@@ -181,48 +230,21 @@ function sourceDetails(b, card) {
  */
 export function renderActionCard(card, doc = document, { level = DEFAULT_TITLE_LEVEL } = {}) {
   const b = builders(doc, level);
-  const { e, i, section } = b;
+  const { e, i } = b;
   const lang = langOf(card);
-  const contacts = list(card.contacts)
-    .map(b.callLink)
-    .filter((link) => link !== null);
-  const actions = list(card.actions);
-  const facts = list(card.facts);
-  const checks = list(card.verification?.checks);
-
   return e(
     'article',
-    { class: `action-card ${severityClass(card.severity)}`, lang, dir: dirOf(lang), 'aria-labelledby': 'card-title' },
+    { class: `action-card ${severityClass(card.severity)}`, lang, dir: dirOf(lang), 'aria-labelledby': CARD_TITLE_ID },
     header(b, card),
     !isVerified(card) && e('p', { class: 'review-banner', lang: 'en' }, i('warn'), REVIEW_NOTICE),
-    contacts.length > 0 &&
-      section(
-        'contacts',
-        'Emergency contacts',
-        e('ul', { class: 'contact-list' }, ...contacts.map((link) => e('li', {}, link))),
-      ),
-    actions.length > 0 &&
-      section(
-        'actions',
-        'What to do now',
-        e('ol', { class: 'action-list' }, ...actions.map((action) => actionItem(b, action))),
-      ),
+    contactsSection(b, card),
+    actionsSection(b, card),
     textList(b, 'redflags', 'Red flags — get help faster if you notice', card.redFlags),
-    facts.length > 0 &&
-      section(
-        'facts',
-        'Facts extracted from your input',
-        e('ul', { class: 'fact-list' }, ...facts.map((fact) => factItem(b, fact))),
-      ),
+    factsSection(b, card),
     textList(b, 'missing', 'Missing information that could change the plan', card.missingInformation),
     liveCheck(b, card.liveCheck),
     mapsSection(b, card),
-    checks.length > 0 &&
-      details(
-        b,
-        `Verification checks (${checks.length})`,
-        e('ul', { class: 'check-list' }, ...checks.map((check) => checkItem(b, check))),
-      ),
+    checksDetails(b, card),
     sourceDetails(b, card),
     card.disclaimer && e('p', { class: 'disclaimer', text: str(card.disclaimer) }),
     e('p', { class: 'card-meta', lang: 'en', text: metaLine(card.meta ?? {}) }),
@@ -241,9 +263,9 @@ export function renderEmergencyFallback(country, message, doc = document, { leve
   const { e, callLink } = builders(doc);
   return e(
     'article',
-    { class: 'action-card fallback-card', 'aria-labelledby': 'card-title' },
+    { class: 'action-card fallback-card', 'aria-labelledby': CARD_TITLE_ID },
     e(headingTag(level), {
-      id: 'card-title',
+      id: CARD_TITLE_ID,
       class: 'card-title',
       tabindex: '-1',
       text: `Emergency number for ${str(country.name)}`,

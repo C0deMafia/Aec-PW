@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listCountries } from '../../src/domain/contacts.js';
 import { ALLOWED_MIME_TYPES } from '../../src/domain/schema.js';
+import { initWorkspace } from '../../public/js/app.js';
 import { makeCard } from './fixtures.js';
 import { FakeMediaRecorder, cleanNavigator, installFakeMic } from './fakes.js';
 
@@ -45,8 +46,8 @@ const visibleH1 = () => Array.from(document.querySelectorAll('h1')).find((h) => 
 const key = (target: EventTarget, k: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
 
-/** Listeners added by each booted app instance, removed after every test so instances never overlap. */
-const listeners: [EventTarget, string, EventListenerOrEventListenerObject][] = [];
+/** The booted workspace, destroyed after every test so instances never overlap. */
+let workspace: ReturnType<typeof initWorkspace> | null = null;
 
 async function boot(analyze: Analyze, config: unknown = CONFIG, path = '/app') {
   history.replaceState(null, '', path);
@@ -59,13 +60,7 @@ async function boot(analyze: Analyze, config: unknown = CONFIG, path = '/app') {
       return analyzeMock(JSON.parse(String(init.body)) as Record<string, unknown>, init);
     }),
   );
-  vi.resetModules();
-  const spies = [vi.spyOn(document, 'addEventListener'), vi.spyOn(window, 'addEventListener')];
-  await import('../../public/js/app.js');
-  spies.forEach((spy, n) => {
-    for (const [type, fn] of spy.mock.calls) listeners.push([n ? window : document, type, fn as EventListener]);
-    spy.mockRestore();
-  });
+  workspace = initWorkspace(document, window);
   await vi.waitFor(() =>
     expect(byId<HTMLSelectElement>('country-select').options.length === 2 || byId('status').textContent !== '').toBe(
       true,
@@ -103,7 +98,8 @@ describe('app.js', () => {
     FakeMediaRecorder.reset();
   });
   afterEach(() => {
-    for (const [target, type, fn] of listeners.splice(0)) target.removeEventListener(type, fn);
+    workspace?.destroy();
+    workspace = null;
     vi.unstubAllGlobals();
     cleanNavigator();
   });
@@ -297,7 +293,7 @@ describe('app.js', () => {
     ])('offers retry and the emergency number for %s', async (code, status) => {
       await boot(() => apiError(status, code));
       await submitText('help');
-      expect(byId('retry-btn').hidden).toBe(false);
+      await vi.waitFor(() => expect(byId('retry-btn').hidden).toBe(false));
       expect(byId('error-text').textContent).toContain('Reference: req-9.');
       expect(byId('card-region').querySelector('a.call-btn')?.getAttribute('href')).toBe('tel:112');
       expect(byId('card-region').querySelector('h2')?.textContent).toBe('Emergency number for India');
@@ -355,7 +351,7 @@ describe('app.js', () => {
       );
       await submitText('help');
       expect(byId('error-text').textContent).toContain('took too long');
-      expect(byId('retry-btn').hidden).toBe(false);
+      await vi.waitFor(() => expect(byId('retry-btn').hidden).toBe(false));
     });
 
     it('treats an unexpected failure while building the request as INTERNAL', async () => {

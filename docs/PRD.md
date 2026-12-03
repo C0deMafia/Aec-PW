@@ -8,7 +8,7 @@ Read this first. Related documents:
 - `docs/MVP.md` → minimum scope that must ship for the hackathon submission.
 - `docs/TRD.md` → technical implementation (stack, APIs, schemas, security).
 - `docs/PROCESS_FLOW.md` → request pipeline and user journey.
-- `AGENT.md` → rules for how these documents are written.
+- `docs/AGENT.md` → rules for how these documents are written.
 
 ## CONTEXT
 

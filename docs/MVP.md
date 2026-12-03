@@ -39,7 +39,7 @@ A deployed Cloud Run web app where a user submits a messy Intake (text, voice, i
 
 See `docs/PRD.md` § OUT OF SCOPE.
 
-## SAMPLE INTAKES (exact content defined in `public/js/samples.js`)
+## SAMPLE INTAKES (exact content defined in `public/js/app/samples.js`)
 
 1. Roadside accident (text, mixed Hindi-English, panicked).
 2. Messy medical history (text with medication list, allergies, conditions, inconsistent formatting).

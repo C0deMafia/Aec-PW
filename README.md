@@ -54,7 +54,7 @@ flowchart LR
 
 ### Efficiency
 - SHA-256 keyed **LRU cache with TTL**: identical Intakes cost zero Gemini calls (`X-Cache: HIT`).
-- `compression`, long-lived static caching, no frontend framework or build step.
+- `compression` (Cloudflare compresses at the edge), ETag revalidation for unversioned modules, icons cached for a day, no frontend framework or build step.
 - Client-side image downscaling before upload. Gemini calls aborted at a timeout. One bounded retry.
 - Multi-stage Docker image with production dependencies only.
 
@@ -68,7 +68,7 @@ flowchart LR
 - Semantic landmarks, skip link, single `h1`, labelled controls, `fieldset`/`legend`.
 - Live regions (`role="status"`, `role="alert"`), `aria-busy`, focus moved to the result.
 - Severity conveyed by text + icon + colour. WCAG AA contrast. Visible focus rings. 44 px targets.
-- `prefers-reduced-motion`, dark mode, print stylesheet, **read aloud** (speech synthesis), 14 output languages, and the `lang` attribute set on the card.
+- `prefers-reduced-motion`, print stylesheet, **read aloud** (speech synthesis), 14 output languages, and the `lang` attribute set on the card.
 
 ### Code quality
 - TypeScript `strict` + `noUncheckedIndexedAccess` on the server; the browser code is type-checked too (`// @ts-check` + JSDoc, `tsconfig.frontend.json`).
@@ -102,7 +102,7 @@ npm run dev                 # http://localhost:8080
 
 | Command | Purpose |
 |---|---|
-| `npm run check` | lint + typecheck + tests with coverage |
+| `npm run check` | format check + lint + both type checks + tests with coverage |
 | `npm test` | tests with coverage |
 | `npm run build && npm start` | production build |
 
@@ -140,7 +140,7 @@ It returns an `ActionCard` (see `src/domain/schema.ts`). Errors use the envelope
 
 ## Project documents
 
-`docs/PRD.md` (product), `docs/MVP.md` (scope), `docs/TRD.md` (technical design), and `docs/PROCESS_FLOW.md` (flows).
+`docs/AGENT.md` (rules for writing these documents), `docs/PRD.md` (product), `docs/MVP.md` (scope), `docs/TRD.md` (technical design), and `docs/PROCESS_FLOW.md` (flows).
 
 ## Interface
 

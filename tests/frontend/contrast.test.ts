@@ -3,10 +3,14 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * WCAG 2.x contrast checks on the design tokens in app.css (light theme only).
- * jsdom cannot compute rendered colours, so the tokens themselves are verified.
+ * WCAG 2.x contrast checks on the workspace design tokens (light theme only): the shared ones in
+ * base.css plus the workspace ones in app-shell.css. jsdom cannot compute rendered colours, so the
+ * tokens themselves are verified.
  */
-const CSS = readFileSync(resolve(process.cwd(), 'public/css/app.css'), 'utf8');
+const readCss = (name: string): string => readFileSync(resolve(process.cwd(), 'public/css', name), 'utf8');
+const BASE_CSS = readCss('base.css');
+const SHELL_CSS = readCss('app-shell.css');
+const APP_CSS = ['base.css', 'app-shell.css', 'app-pages.css', 'app-card.css'].map(readCss).join('\n');
 
 function tokens(block: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -15,8 +19,9 @@ function tokens(block: string): Record<string, string> {
   return out;
 }
 
-const ROOT = CSS.slice(CSS.indexOf(':root {'), CSS.indexOf('}', CSS.indexOf(':root {')));
-const theme = tokens(ROOT);
+/** The first `:root { ... }` block of a stylesheet. */
+const rootBlock = (css: string): string => css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+const theme = { ...tokens(rootBlock(BASE_CSS)), ...tokens(rootBlock(SHELL_CSS)) };
 
 function luminance(hex: string): number {
   const full = hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex;
@@ -93,7 +98,7 @@ describe('light theme tokens', () => {
   });
 
   it('ships no dark theme (light only, matching the landing page)', () => {
-    expect(CSS).not.toContain('prefers-color-scheme');
+    expect(APP_CSS).not.toContain('prefers-color-scheme');
   });
 });
 

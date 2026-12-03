@@ -1,4 +1,5 @@
 import { AppError, toEnvelope } from './errors.js';
+import { resolveRequestId } from './middleware/requestId.js';
 
 /**
  * Edge rate limiting for Cloudflare Workers (Workers Rate Limiting API).
@@ -42,24 +43,25 @@ export async function checkEdgeLimits(request: Request, limiters: EdgeLimiters):
     [limiters.global, 'global'],
   ];
   for (const [binding, key] of checks) {
-    if (binding === undefined) continue;
-    let allowed = true;
-    try {
-      allowed = (await binding.limit({ key })).success;
-    } catch {
-      allowed = true;
+    if (binding !== undefined && !(await allows(binding, key))) {
+      return rateLimitedResponse(request.headers.get('x-request-id'));
     }
-    if (!allowed) return rateLimitedResponse(request.headers.get('x-request-id'));
   }
   return null;
 }
 
-const SAFE_ID = /^[A-Za-z0-9-]{8,64}$/;
+/** One limiter check; a binding that throws fails open (the in-process limiter still applies). */
+async function allows(binding: RateLimitBinding, key: string): Promise<boolean> {
+  try {
+    return (await binding.limit({ key })).success;
+  } catch {
+    return true;
+  }
+}
 
 /** 429 in the API's standard error envelope. */
 export function rateLimitedResponse(incomingRequestId: string | null): Response {
-  const requestId =
-    incomingRequestId !== null && SAFE_ID.test(incomingRequestId) ? incomingRequestId : crypto.randomUUID();
+  const requestId = resolveRequestId(incomingRequestId);
   return new Response(JSON.stringify(toEnvelope(new AppError('RATE_LIMITED'), requestId)), {
     status: 429,
     headers: {

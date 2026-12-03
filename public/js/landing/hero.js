@@ -32,6 +32,45 @@ export function heroProgress(scrollY, full, min) {
 }
 
 /**
+ * @typedef {object} HeroState
+ * @property {HTMLElement} slot
+ * @property {HTMLElement} hero
+ * @property {number} full Height at the top of the page.
+ * @property {number} min Banner height.
+ * @property {boolean} condensed
+ * @property {((condensed: boolean) => void) | undefined} onCondense
+ */
+
+/**
+ * Applies a scroll offset: hero height, `--hero-progress` and the condensed headline.
+ * @param {HeroState} state
+ * @param {number} y
+ */
+function applyScroll(state, y) {
+  const { slot, hero, full, min } = state;
+  if (full > min) hero.style.height = `${heroHeight(y, full, min)}px`;
+  const progress = heroProgress(y, full, min);
+  slot.style.setProperty('--hero-progress', progress.toFixed(PROGRESS_DECIMALS));
+  const next = progress > CONDENSE_AT;
+  if (next === state.condensed) return;
+  state.condensed = next;
+  slot.classList.toggle('is-condensed', next);
+  state.onCondense?.(next);
+}
+
+/**
+ * Reads the full and banner heights from the slot's size and CSS custom properties.
+ * @param {HeroState} state
+ * @param {Window} win
+ */
+function measureHero(state, win) {
+  /** @param {string} name CSS custom property in px. */
+  const readPx = (name) => parseFloat(win.getComputedStyle(state.slot).getPropertyValue(name)) || 0;
+  state.min = readPx('--hero-min');
+  state.full = state.slot.offsetHeight - readPx('--band');
+}
+
+/**
  * Scroll-linked hero: the slot reserves the full height, the sticky hero shrinks as the page scrolls
  * and swaps headlines (class `is-condensed`) past CONDENSE_AT. Scroll work is batched per animation frame.
  * @param {HTMLElement} slot `[data-hero-slot]` containing `.hero`.
@@ -40,28 +79,16 @@ export function heroProgress(scrollY, full, min) {
 export function initHero(slot, { win = window, reducedMotion = false, onCondense } = {}) {
   const hero = slot.querySelector('.hero');
   if (!(hero instanceof HTMLElement) || reducedMotion) return null;
-  /** @param {string} name CSS custom property in px. */
-  const readPx = (name) => parseFloat(win.getComputedStyle(slot).getPropertyValue(name)) || 0;
-  let full = 0;
-  let min = 0;
+  /** @type {HeroState} */
+  const state = { slot, hero, full: 0, min: 0, condensed: false, onCondense };
   let frame = 0;
-  let condensed = false;
 
   const update = () => {
     frame = 0;
-    const y = win.scrollY;
-    if (full > min) hero.style.height = `${heroHeight(y, full, min)}px`;
-    const progress = heroProgress(y, full, min);
-    slot.style.setProperty('--hero-progress', progress.toFixed(PROGRESS_DECIMALS));
-    const next = progress > CONDENSE_AT;
-    if (next === condensed) return;
-    condensed = next;
-    slot.classList.toggle('is-condensed', next);
-    onCondense?.(next);
+    applyScroll(state, win.scrollY);
   };
   const measure = () => {
-    min = readPx('--hero-min');
-    full = slot.offsetHeight - readPx('--band');
+    measureHero(state, win);
     update();
   };
   const onScroll = () => {
@@ -77,7 +104,7 @@ export function initHero(slot, { win = window, reducedMotion = false, onCondense
     measure,
     /** @returns {boolean} Whether the condensed headline is showing. */
     get condensed() {
-      return condensed;
+      return state.condensed;
     },
     /** Removes the listeners and restores the hero's natural height. */
     destroy() {

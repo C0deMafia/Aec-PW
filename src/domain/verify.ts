@@ -3,6 +3,8 @@ import { applyCriticalEscalation } from './escalation.js';
 import { createAdviceGuard, detectPromptInjection, type AdviceGuard } from './guards.js';
 import type {
   ActionFlag,
+  CheckId,
+  FactStatus,
   ModelOutput,
   Service,
   VerificationCheck,
@@ -20,11 +22,11 @@ import { containsEvidence } from './text.js';
  */
 
 /** Facts below this confidence are flagged for human confirmation. */
-export const LOW_CONFIDENCE_THRESHOLD = 0.6;
+const LOW_CONFIDENCE_THRESHOLD = 0.6;
 /** Share of facts that must be traceable to the Intake for the card to count as verified. */
-export const MIN_GROUNDING_SCORE = 0.8;
+const MIN_GROUNDING_SCORE = 0.8;
 /** Checks that must pass for the card to be marked "verified". */
-const MUST_PASS: ReadonlySet<string> = new Set(['evidence_grounding', 'low_confidence', 'prompt_injection']);
+const MUST_PASS: ReadonlySet<CheckId> = new Set<CheckId>(['evidence_grounding', 'low_confidence', 'prompt_injection']);
 
 export interface VerificationInput {
   output: ModelOutput;
@@ -49,19 +51,21 @@ export interface VerificationResult {
 
 /* ------------------------------ facts ------------------------------ */
 
+/**
+ * Where a fact's evidence quote was found: in the user's typed text (`grounded`),
+ * only in the model's transcription of attached files (`transcribed`), or nowhere.
+ */
+function factStatus(evidence: string, userText: string, transcription: string | undefined): FactStatus {
+  if (containsEvidence(userText, evidence)) return 'grounded';
+  if (transcription !== undefined && containsEvidence(transcription, evidence)) return 'transcribed';
+  return 'unverified';
+}
+
 /** Classifies each fact by where its evidence quote was found and flags facts that need a human. */
-export function verifyFacts(
-  output: ModelOutput,
-  userText: string,
-  hasFiles: boolean,
-  guard: AdviceGuard,
-): VerifiedFact[] {
+function verifyFacts(output: ModelOutput, userText: string, hasFiles: boolean, guard: AdviceGuard): VerifiedFact[] {
+  const transcription = hasFiles ? output.sourceText : undefined;
   return output.facts.map((fact) => {
-    const status = containsEvidence(userText, fact.evidence)
-      ? 'grounded'
-      : hasFiles && containsEvidence(output.sourceText, fact.evidence)
-        ? 'transcribed'
-        : 'unverified';
+    const status = factStatus(fact.evidence, userText, transcription);
     const needsReview = status === 'unverified' || fact.confidence < LOW_CONFIDENCE_THRESHOLD;
     // Grounded facts may legitimately quote numbers from the user's own records; unverified ones may not.
     const value = status === 'unverified' ? guard.numbers(fact.value) : fact.value;
@@ -69,11 +73,14 @@ export function verifyFacts(
   });
 }
 
+/** Number of facts whose evidence was found in the input. */
+const traceableCount = (facts: readonly VerifiedFact[]): number =>
+  facts.filter((f) => f.status !== 'unverified').length;
+
 /** Share of facts traceable to the input, rounded to 2 decimals (0 when there are no facts). */
 export function groundingScoreOf(facts: readonly VerifiedFact[]): number {
   if (facts.length === 0) return 0;
-  const traceable = facts.filter((f) => f.status !== 'unverified').length;
-  return Math.round((traceable / facts.length) * 100) / 100;
+  return Math.round((traceableCount(facts) / facts.length) * 100) / 100;
 }
 
 function groundingCheck(facts: readonly VerifiedFact[], score: number): VerificationCheck {
@@ -84,7 +91,7 @@ function groundingCheck(facts: readonly VerifiedFact[], score: number): Verifica
       message: 'No facts could be extracted, so nothing could be checked against the input.',
     };
   }
-  const traceable = facts.filter((f) => f.status !== 'unverified').length;
+  const traceable = traceableCount(facts);
   return {
     id: 'evidence_grounding',
     status: score >= MIN_GROUNDING_SCORE ? 'pass' : 'warn',

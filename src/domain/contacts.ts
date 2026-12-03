@@ -75,6 +75,12 @@ export function resolveContacts(country: CountryCode, services: readonly Service
   return contacts;
 }
 
+/**
+ * Every service, in label order. Derived from SERVICE_LABELS rather than importing
+ * SERVICES from schema.ts, which itself imports COUNTRY_CODES from this module.
+ */
+const ALL_SERVICES = Object.keys(SERVICE_LABELS) as Service[];
+
 /** Public view of one country's verified directory (served by `GET /api/config`). */
 export interface CountrySummary {
   code: CountryCode;
@@ -92,6 +98,6 @@ export function listCountries(): CountrySummary[] {
     code,
     name: DIRECTORY[code].name,
     emergency: DIRECTORY[code].numbers.general_emergency,
-    contacts: resolveContacts(code, Object.keys(SERVICE_LABELS) as Service[]),
+    contacts: resolveContacts(code, ALL_SERVICES),
   }));
 }

@@ -17,6 +17,8 @@ import { isRecord } from '../safe.js';
  */
 export const FALLBACK_COUNTRY = Object.freeze({ code: 'IN', name: 'India', emergency: '112', contacts: [] });
 
+const MEBIBYTE = 1024 * 1024;
+
 /**
  * Limits until the server's arrive. No file type is accepted before then: the server owns that list.
  * @type {Readonly<Limits>}
@@ -24,12 +26,15 @@ export const FALLBACK_COUNTRY = Object.freeze({ code: 'IN', name: 'India', emerg
 const DEFAULT_LIMITS = Object.freeze({
   maxTextChars: 10_000,
   maxFiles: 4,
-  maxFileBytes: 5 * 1024 * 1024,
+  maxFileBytes: 5 * MEBIBYTE,
   allowedMimeTypes: [],
 });
 
-/** Client-side deadline for POST /api/analyze until the server sends its own. */
-const DEFAULT_REQUEST_TIMEOUT_MS = 75_000;
+/**
+ * Client-side deadline for POST /api/analyze until the server sends its own. Matches the server's
+ * `requestTimeoutMs = 2 × GEMINI_TIMEOUT_MS + 10 s` (src/app.ts) with the default 30 s Gemini timeout.
+ */
+const DEFAULT_REQUEST_TIMEOUT_MS = 70_000;
 
 /** @type {Readonly<AppConfig>} */
 export const DEFAULT_CONFIG = Object.freeze({

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CountryCode } from '../../src/domain/contacts.js';
+import type { CheckId } from '../../src/domain/schema.js';
 import type { ModelOutput } from '../../src/domain/schema.js';
 import { escalationText, mentionsEmergencyCall } from '../../src/domain/escalation.js';
 import {
@@ -473,12 +474,12 @@ describe('verification building blocks', () => {
   });
 
   it('overallStatus needs every must-pass check to pass and nothing to fail', () => {
-    const pass = (id: string) => ({ id, status: 'pass' as const, message: '' });
+    const pass = (id: CheckId) => ({ id, status: 'pass' as const, message: '' });
     expect(overallStatus([pass('evidence_grounding'), pass('low_confidence'), pass('prompt_injection')])).toBe(
       'verified',
     );
     expect(overallStatus([{ id: 'low_confidence', status: 'warn', message: '' }])).toBe('needs_review');
-    expect(overallStatus([{ id: 'other', status: 'fail', message: '' }])).toBe('needs_review');
-    expect(overallStatus([{ id: 'other', status: 'warn', message: '' }])).toBe('verified');
+    expect(overallStatus([{ id: 'dosage_guard', status: 'fail', message: '' }])).toBe('needs_review');
+    expect(overallStatus([{ id: 'dosage_guard', status: 'warn', message: '' }])).toBe('verified');
   });
 });

@@ -37,7 +37,7 @@ const NEGATION_WORDS: ReadonlySet<string> = new Set([
 export const MIN_EVIDENCE_CHARS = 3;
 
 /** Minimum share of evidence words that must appear inside one corpus window for a fuzzy match. */
-export const FUZZY_MATCH_RATIO = 0.8;
+const FUZZY_MATCH_RATIO = 0.8;
 
 const isNumber = (w: string): boolean => /^\p{N}+$/u.test(w);
 

@@ -4,16 +4,16 @@
  * the mobile drawer and the keyboard shortcuts `/` (search) and Escape (close).
  */
 import { closestOf, queryAll } from '../dom.js';
-import { renderRecentItems } from '../pages/views.js';
+import { renderRecentItems } from '../render/views.js';
 
 /**
- * @typedef {import('../pages/store.js').CardStore} CardStore
+ * @typedef {import('./store.js').CardStore} CardStore
  * @typedef {import('./elements.js').Elements} Elements
  */
 
 /** Recent cards shown before "Show N more". */
 export const RECENT_LIMIT = 5;
-/** Below this width the sidebar is a drawer (keep in sync with app.css). */
+/** Below this width the sidebar is a drawer (keep in sync with app-card.css). */
 const DRAWER_MEDIA = '(max-width: 899px)';
 const SEARCHABLE = '[data-search]';
 const EDITABLE = 'input, textarea, select, [contenteditable="true"]';
@@ -59,13 +59,37 @@ export function filterSearchable(items, query) {
 }
 
 /**
- * @param {{ els: Elements, store: CardStore, doc: Document, win: Window }} deps
+ * The quick settings popover and the mobile drawer.
+ * @param {Elements} els
  */
-export function createSidebar({ els, store, doc, win }) {
+function createPanels(els) {
+  /** @param {boolean} open */
+  const setQuick = (open) => {
+    els.quickSettings.hidden = !open;
+    els.brandBtn.setAttribute('aria-expanded', String(open));
+  };
+  const isDrawerOpen = () => els.sidebar.classList.contains('is-open');
+  /** @param {boolean} open Opening moves focus into the drawer. */
+  const setDrawer = (open) => {
+    els.sidebar.classList.toggle('is-open', open);
+    els.backdrop.hidden = !open;
+    els.menuBtn.setAttribute('aria-expanded', String(open));
+    const first = els.sidebar.querySelector('button, a');
+    if (open && first instanceof HTMLElement) first.focus();
+  };
+  return { setQuick, isDrawerOpen, setDrawer };
+}
+
+/**
+ * Search over Recent, suggestions and samples, with the "Show more" toggle of Recent.
+ * @param {Elements} els
+ * @param {Document} doc
+ */
+function createSearch(els, doc) {
   let showAllRecent = false;
 
   /** Applies the search box to Recent, suggestions and samples, and updates "Show more" and "No matches". */
-  function applySearch() {
+  function apply() {
     const query = toQuery(els.search.value);
     const recent = queryAll(els.recentList, ':scope > li');
     const recentMatches = filterRecent(recent, query, { limit: RECENT_LIMIT, showAll: showAllRecent });
@@ -76,85 +100,108 @@ export function createSidebar({ els, store, doc, win }) {
     els.searchEmpty.hidden = !query || recentMatches > 0 || searchableShown > 0;
   }
 
-  /** Re-renders Recent from the store. */
-  function renderRecent() {
-    const entries = store.list();
-    els.recentList.replaceChildren(...renderRecentItems(entries, doc));
-    els.recentEmpty.hidden = entries.length > 0;
-    applySearch();
-  }
-
-  /** @param {boolean} open */
-  function setQuick(open) {
-    els.quickSettings.hidden = !open;
-    els.brandBtn.setAttribute('aria-expanded', String(open));
-  }
-
-  const isDrawerOpen = () => els.sidebar.classList.contains('is-open');
-
-  /** @param {boolean} open Opening moves focus into the drawer. */
-  function setDrawer(open) {
-    els.sidebar.classList.toggle('is-open', open);
-    els.backdrop.hidden = !open;
-    els.menuBtn.setAttribute('aria-expanded', String(open));
-    const first = els.sidebar.querySelector('button, a');
-    if (open && first instanceof HTMLElement) first.focus();
-  }
-
-  /** Closes the drawer and the quick settings (e.g. on navigation). */
-  function closePanels() {
-    setDrawer(false);
-    setQuick(false);
-  }
-
-  /** @param {KeyboardEvent} event */
-  function onKeydown(event) {
-    const typing = closestOf(event.target, EDITABLE, HTMLElement);
-    if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      if (win.matchMedia?.(DRAWER_MEDIA).matches) setDrawer(true);
-      els.search.focus();
-    } else if (event.key === 'Escape' && !els.quickSettings.hidden) {
-      setQuick(false);
-      els.brandBtn.focus();
-    } else if (event.key === 'Escape' && isDrawerOpen()) {
-      setDrawer(false);
-      els.menuBtn.focus();
-    }
-  }
-
-  /** @param {KeyboardEvent} event Escape clears a non-empty search without closing anything else. */
-  function onSearchKeydown(event) {
-    if (event.key !== 'Escape' || !els.search.value) return;
-    event.stopPropagation();
-    els.search.value = '';
-    applySearch();
-  }
-
-  function toggleRecent() {
-    const open = els.recentToggle.getAttribute('aria-expanded') !== 'true';
-    els.recentToggle.setAttribute('aria-expanded', String(open));
-    els.recentBody.hidden = !open;
-  }
-
-  function bind() {
-    els.brandBtn.addEventListener('click', () => setQuick(els.quickSettings.hidden));
-    doc.addEventListener('click', (event) => {
-      if (!els.quickSettings.hidden && !closestOf(event.target, '.brand-card', HTMLElement)) setQuick(false);
-    });
-    els.search.addEventListener('input', applySearch);
-    els.search.addEventListener('keydown', onSearchKeydown);
-    els.recentToggle.addEventListener('click', toggleRecent);
-    els.recentMore.addEventListener('click', () => {
+  return {
+    apply,
+    /** Shows every Recent card, or only the first few again. */
+    toggleShowAll() {
       showAllRecent = !showAllRecent;
-      applySearch();
-    });
-    els.menuBtn.addEventListener('click', () => setDrawer(!isDrawerOpen()));
-    els.backdrop.addEventListener('click', () => setDrawer(false));
-    doc.addEventListener('keydown', onKeydown);
-  }
+      apply();
+    },
+    /** @param {KeyboardEvent} event Escape clears a non-empty search without closing anything else. */
+    onKeydown(event) {
+      if (event.key !== 'Escape' || !els.search.value) return;
+      event.stopPropagation();
+      els.search.value = '';
+      apply();
+    },
+  };
+}
 
-  return { renderRecent, closePanels, bind };
+/**
+ * Keyboard shortcuts: `/` focuses search (opening the drawer on small screens), Escape closes a panel.
+ * @param {KeyboardEvent} event
+ * @param {Elements} els
+ * @param {Window} win
+ * @param {ReturnType<typeof createPanels>} panels
+ */
+function handleShortcut(event, els, win, panels) {
+  const typing = closestOf(event.target, EDITABLE, HTMLElement);
+  if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    if (win.matchMedia?.(DRAWER_MEDIA).matches) panels.setDrawer(true);
+    els.search.focus();
+  } else if (event.key === 'Escape' && !els.quickSettings.hidden) {
+    panels.setQuick(false);
+    els.brandBtn.focus();
+  } else if (event.key === 'Escape' && panels.isDrawerOpen()) {
+    panels.setDrawer(false);
+    els.menuBtn.focus();
+  }
+}
+
+/**
+ * Expands or collapses the Recent section.
+ * @param {Elements} els
+ */
+function toggleRecent(els) {
+  const open = els.recentToggle.getAttribute('aria-expanded') !== 'true';
+  els.recentToggle.setAttribute('aria-expanded', String(open));
+  els.recentBody.hidden = !open;
+}
+
+/**
+ * @typedef {{ els: Elements, store: CardStore, doc: Document, win: Window }} SidebarDeps
+ */
+
+/**
+ * Wires the brand menu, search, Recent list, mobile drawer and keyboard shortcuts.
+ * @param {SidebarDeps} deps
+ * @param {ReturnType<typeof createPanels>} panels
+ * @param {ReturnType<typeof createSearch>} search
+ * @param {AbortSignal} signal Removes every listener when aborted.
+ */
+function bindSidebar({ els, doc, win }, panels, search, signal) {
+  const options = { signal };
+  /** @param {Event} event Clicks outside the brand card close the quick settings. */
+  const onDocumentClick = (event) => {
+    if (!els.quickSettings.hidden && !closestOf(event.target, '.brand-card', HTMLElement)) panels.setQuick(false);
+  };
+  els.brandBtn.addEventListener('click', () => panels.setQuick(els.quickSettings.hidden), options);
+  doc.addEventListener('click', onDocumentClick, options);
+  els.search.addEventListener('input', search.apply, options);
+  els.search.addEventListener('keydown', search.onKeydown, options);
+  els.recentToggle.addEventListener('click', () => toggleRecent(els), options);
+  els.recentMore.addEventListener('click', search.toggleShowAll, options);
+  els.menuBtn.addEventListener('click', () => panels.setDrawer(!panels.isDrawerOpen()), options);
+  els.backdrop.addEventListener('click', () => panels.setDrawer(false), options);
+  doc.addEventListener('keydown', (event) => handleShortcut(event, els, win, panels), options);
+}
+
+/**
+ * The sidebar controller.
+ * @param {SidebarDeps} deps
+ */
+export function createSidebar(deps) {
+  const { els, store, doc } = deps;
+  const panels = createPanels(els);
+  const search = createSearch(els, doc);
+
+  return {
+    /** @param {AbortSignal} signal Wires the sidebar; aborting removes the listeners. */
+    bind: (signal) => bindSidebar(deps, panels, search, signal),
+    /** Re-renders Recent from the store. */
+    renderRecent() {
+      const entries = store.list();
+      els.recentList.replaceChildren(...renderRecentItems(entries, doc));
+      els.recentEmpty.hidden = entries.length > 0;
+      search.apply();
+    },
+    /** Closes the drawer and the quick settings (e.g. on navigation). */
+    closePanels() {
+      panels.setDrawer(false);
+      panels.setQuick(false);
+    },
+  };
 }
 
 /** @typedef {ReturnType<typeof createSidebar>} Sidebar */

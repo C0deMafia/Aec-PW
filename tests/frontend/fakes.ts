@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-/** Minimal stand-in for the browser MediaRecorder used by public/js/recorder.js. */
+/** Minimal stand-in for the browser MediaRecorder used by public/js/app/recorder.js. */
 export class FakeMediaRecorder {
   static instances: FakeMediaRecorder[] = [];
   static failOn: 'construct' | 'start' | null = null;

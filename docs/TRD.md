@@ -28,7 +28,6 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 
 ```text
 /
-├── AGENT.md                     # doc-writing rules for these planning documents
 ├── README.md                    # entry point: problem, solution, criteria mapping, run/test/deploy
 ├── package.json                 # scripts: dev, build, check (format + lint + typecheck + test), cf:deploy
 ├── tsconfig.json                # server + tests typecheck (allowJs so tests see real browser-module types)
@@ -40,7 +39,7 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 ├── Dockerfile / cloudbuild.yaml # Cloud Run target
 ├── wrangler.jsonc               # Cloudflare Workers target (assets, rate-limit bindings)
 ├── .github/workflows/ci.yml  .github/dependabot.yml
-├── docs/  PRD.md MVP.md TRD.md PROCESS_FLOW.md openapi.yaml
+├── docs/  AGENT.md (doc-writing rules) PRD.md MVP.md TRD.md PROCESS_FLOW.md openapi.yaml
 ├── src/
 │   ├── server.ts                # Node entry (Cloud Run): loadConfig → createApp → listen; graceful shutdown
 │   ├── worker.ts                # Cloudflare entry: edge rate limits, /app/* → app.html, Express via nodejs_compat
@@ -62,15 +61,15 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 │   └── types/cloudflare-node.d.ts
 ├── public/
 │   ├── index.html  app.html  _headers  favicon.svg  fonts/
-│   ├── css/  fonts.css landing.css app.css
+│   ├── css/  fonts.css base.css (shared tokens) landing.css app-shell.css app-pages.css app-card.css
 │   └── js/
-│       ├── app.js               # workspace bootstrap only
-│       ├── app/                 # api, config, elements, status, settings, sidebar, pages, cards, composer, attachments, voice
-│       ├── render/              # card, summary, parts, labels, icons, directory, plain-text (pure DOM builders)
-│       ├── pages/               # store (session cards), views, sample-cards
-│       ├── landing.js  landing/ # tabs, hero, shaders;  clouds.js (WebGL sky)
-│       ├── router.js            # History API routes for /app/*
-│       ├── dom.js  safe.js  types.js  files.js  recorder.js  samples.js
+│       ├── app.js               # initWorkspace(): workspace bootstrap only
+│       ├── landing.js           # initLanding(): landing bootstrap only
+│       ├── app/                 # api, config, elements, status, settings, sidebar, pages, cards, composer,
+│       │                        # attachments, voice, store, router, files, recorder, samples
+│       ├── render/              # card, summary, parts, labels, icons, directory, plainText, views, sampleCards
+│       ├── landing/             # tabs, hero, clouds (WebGL sky), shaders (GLSL)
+│       └── dom.js  safe.js  types.js   # shared DOM helpers, validators, JSDoc typedefs
 └── tests/
     ├── unit/  integration/  helpers/
     └── frontend/                # jsdom tests, axe scans of both pages, contrast tokens, router
@@ -87,6 +86,7 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 | `PORT` | no | `8080` | Cloud Run injects this. |
 | `NODE_ENV` | no | `production` | |
 | `RATE_LIMIT_PER_MINUTE` | no | `20` | per-IP limit on `/api/*`. |
+| `RATE_LIMIT_ANALYZE_PER_MINUTE` | no | `6` | stricter per-IP limit on `POST /api/analyze` (each call costs Gemini quota). |
 | `CACHE_TTL_SECONDS` | no | `600` | Action Card cache TTL. |
 | `CACHE_MAX_ENTRIES` | no | `100` | LRU size. |
 | `GEMINI_TIMEOUT_MS` | no | `30000` | abort Gemini call after this. |
@@ -122,12 +122,12 @@ Errors use one envelope: `{ "error": { "code": "VALIDATION_ERROR|PAYLOAD_TOO_LAR
 
 | Path | Served file | Purpose |
 |---|---|---|
-| `/` | `public/index.html` | Landing page (`js/landing.js`, `js/clouds.js` WebGL sky) |
+| `/` | `public/index.html` | Landing page (`js/landing.js`, `js/landing/clouds.js` WebGL sky) |
 | `/app` | `public/app.html` | Workspace: new Action Card composer |
 | `/app/cards`, `/app/cards/<id>` | `public/app.html` | Session-only list and detail of Action Cards (client-side routes) |
 | `/app/samples`, `/app/emergency`, `/app/verification` | `public/app.html` | Samples gallery, verified directory, verification explainer |
 
-Every `GET /app/*` returns `app.html` (Express route in `src/app.ts`; Worker `ASSETS` binding in `src/worker.ts`). `public/js/router.js` (History API) renders the page.
+Every `GET /app/*` returns `app.html` (Express route in `src/app.ts`; Worker `ASSETS` binding in `src/worker.ts`). `public/js/app/router.js` (History API) renders the page.
 
 ### `GET /healthz` → `200 {"status":"ok"}`
 

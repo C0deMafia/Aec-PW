@@ -5,7 +5,7 @@ export interface Language {
   readonly nativeName: string;
 }
 
-export const LANGUAGES: readonly Language[] = Object.freeze([
+export const LANGUAGES = Object.freeze([
   { code: 'en', name: 'English', nativeName: 'English' },
   { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी' },
   { code: 'bn', name: 'Bengali', nativeName: 'বাংলা' },
@@ -20,26 +20,15 @@ export const LANGUAGES: readonly Language[] = Object.freeze([
   { code: 'es', name: 'Spanish', nativeName: 'Español' },
   { code: 'fr', name: 'French', nativeName: 'Français' },
   { code: 'ar', name: 'Arabic', nativeName: 'العربية' },
-]);
+] as const satisfies readonly Language[]);
 
-export const LANGUAGE_CODES = [
-  'en',
-  'hi',
-  'bn',
-  'ta',
-  'te',
-  'mr',
-  'gu',
-  'kn',
-  'ml',
-  'pa',
-  'ur',
-  'es',
-  'fr',
-  'ar',
-] as const;
+/** Supported output language codes, derived from {@link LANGUAGES} so the list exists once. */
+export const LANGUAGE_CODES = LANGUAGES.map((l) => l.code) as unknown as readonly [
+  (typeof LANGUAGES)[number]['code'],
+  ...(typeof LANGUAGES)[number]['code'][],
+];
 
-export type LanguageCode = (typeof LANGUAGE_CODES)[number];
+export type LanguageCode = (typeof LANGUAGES)[number]['code'];
 
 /** English name of a supported language code; falls back to English. */
 export function languageName(code: string): string {

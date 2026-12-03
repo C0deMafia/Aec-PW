@@ -10,29 +10,17 @@
 export const TOAST_MS = 6000;
 
 /**
- * @param {Pick<Elements, 'status' | 'errorBox' | 'errorText' | 'retryBtn' | 'intakeError' | 'text'>} els
+ * Error alert with a Try again button that appears after a delay.
+ * @param {Pick<Elements, 'errorBox' | 'errorText' | 'retryBtn'>} els
  */
-export function createStatus({ status, errorBox, errorText, retryBtn, intakeError, text }) {
-  let toastTimer = 0;
+function createErrorAlert({ errorBox, errorText, retryBtn }) {
   let retryTimer = 0;
-
-  /**
-   * Announces `message` to screen readers and shows it as a toast; '' clears it.
-   * @param {string} message
-   */
-  function announce(message) {
-    status.textContent = message;
-    status.classList.toggle('is-shown', Boolean(message));
-    clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => status.classList.remove('is-shown'), TOAST_MS);
-  }
-
   /**
    * Shows (or with '' hides) the error alert. Try again appears after `retryAfterMs`, never when null.
    * @param {string} message
    * @param {number | null} [retryAfterMs]
    */
-  function showError(message, retryAfterMs = null) {
+  return (message, retryAfterMs = null) => {
     clearTimeout(retryTimer);
     errorText.textContent = message;
     errorBox.classList.toggle('is-visible', Boolean(message));
@@ -41,19 +29,39 @@ export function createStatus({ status, errorBox, errorText, retryBtn, intakeErro
     retryTimer = window.setTimeout(() => {
       retryBtn.hidden = false;
     }, retryAfterMs);
-  }
+  };
+}
 
-  /**
-   * Inline error under the composer, linked to the textarea through aria-describedby and aria-invalid.
-   * @param {string} message '' clears it.
-   */
-  function setFieldError(message) {
-    intakeError.textContent = message;
-    intakeError.hidden = !message;
-    text.setAttribute('aria-invalid', String(Boolean(message)));
-  }
+/**
+ * The user feedback controller.
+ * @param {Pick<Elements, 'status' | 'errorBox' | 'errorText' | 'retryBtn' | 'intakeError' | 'text'>} els
+ */
+export function createStatus(els) {
+  const { status, intakeError, text } = els;
+  let toastTimer = 0;
 
-  return { announce, showError, setFieldError };
+  return {
+    /**
+     * Announces `message` to screen readers and shows it as a toast; '' clears it.
+     * @param {string} message
+     */
+    announce(message) {
+      status.textContent = message;
+      status.classList.toggle('is-shown', Boolean(message));
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => status.classList.remove('is-shown'), TOAST_MS);
+    },
+    showError: createErrorAlert(els),
+    /**
+     * Inline error under the composer, linked to the textarea through aria-describedby and aria-invalid.
+     * @param {string} message '' clears it.
+     */
+    setFieldError(message) {
+      intakeError.textContent = message;
+      intakeError.hidden = !message;
+      text.setAttribute('aria-invalid', String(Boolean(message)));
+    },
+  };
 }
 
 /** @typedef {ReturnType<typeof createStatus>} Status */

@@ -16,6 +16,8 @@ const DEFAULT_MAX_CARDS = 25;
 const ID_RE = /^[\w-]{1,64}$/;
 const MAX_BASE_ID_CHARS = 48;
 const ID_RADIX = 36;
+/** The second card with the same base id gets `-2`. */
+const FIRST_DUPLICATE_SUFFIX = 2;
 
 /**
  * Whether a value read from storage looks like a CardEntry.
@@ -54,7 +56,7 @@ function uniqueId(card, now, taken) {
       .replace(/[^\w-]/g, '')
       .slice(0, MAX_BASE_ID_CHARS) || `card-${now.toString(ID_RADIX)}`;
   let id = base;
-  for (let n = 2; taken(id); n++) id = `${base}-${n}`;
+  for (let n = FIRST_DUPLICATE_SUFFIX; taken(id); n++) id = `${base}-${n}`;
   return id;
 }
 

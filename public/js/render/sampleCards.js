@@ -3,13 +3,12 @@
  * Pure DOM builders for the sample Intakes: suggestion cards under the composer and the /app/samples grid.
  * Each card carries `data-search` (sidebar search) and a `data-sample` button (loads the sample).
  */
-import { elementFactory } from '../dom.js';
-import { icon } from '../render/icons.js';
+import { builders } from './parts.js';
 import { lookup } from '../safe.js';
 
 /**
  * @typedef {import('../types.js').SampleIntake} SampleIntake
- * @typedef {import('../render/icons.js').IconName} IconName
+ * @typedef {import('./icons.js').IconName} IconName
  */
 
 /** @type {readonly [label: string, icon: IconName]} */
@@ -21,14 +20,6 @@ const INPUT_LABELS = Object.freeze({
   voice: ['Voice', 'mic'],
   live: ['Live web check', 'globe'],
 });
-
-/** @param {Document} doc */
-function builders(doc) {
-  const e = elementFactory(doc);
-  /** @param {IconName} name */
-  const i = (name) => icon(doc, name);
-  return { e, i };
-}
 
 /**
  * Suggestion cards under the composer ("Try sample →").

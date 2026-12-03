@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { modelOutputJsonSchema, type LiveCheckResult, type LiveCheckSource } from '../domain/schema.js';
 import { truncate } from '../domain/text.js';
+import { httpStatusOf } from '../errors.js';
 import { buildLiveCheckPrompt, SYSTEM_INSTRUCTION, type GeminiPart } from './prompt.js';
 
 /**
@@ -60,7 +61,7 @@ const MAX_NOTE_CHARS = 400;
 const MAX_SOURCE_TITLE_CHARS = 120;
 
 /** De-duplicated http(s) sources from grounding metadata, at most {@link MAX_SOURCES}. */
-export function groundingSources(chunks: readonly GroundingChunkLike[] | undefined): LiveCheckSource[] {
+function groundingSources(chunks: readonly GroundingChunkLike[] | undefined): LiveCheckSource[] {
   const sources: LiveCheckSource[] = [];
   const seen = new Set<string>();
   for (const chunk of chunks ?? []) {
@@ -104,8 +105,8 @@ const FAILOVER_STATUSES: ReadonlySet<number> = new Set([429, 500, 503]);
 
 /** True when an SDK error means "try the next model" rather than "the request itself is wrong". */
 export function isFailoverError(err: unknown): boolean {
-  const status = typeof err === 'object' && err !== null ? (err as { status?: unknown }).status : undefined;
-  return typeof status === 'number' && FAILOVER_STATUSES.has(status);
+  const status = httpStatusOf(err);
+  return status !== undefined && FAILOVER_STATUSES.has(status);
 }
 
 /**

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { listCountries } from '../../src/domain/contacts.js';
-import { createCardStore } from '../../public/js/pages/store.js';
+import { createCardStore } from '../../public/js/app/store.js';
 import {
   PROGRESS_STEPS,
   relativeTime,
@@ -10,9 +10,9 @@ import {
   renderCardList,
   renderProgress,
   renderRecentItems,
-} from '../../public/js/pages/views.js';
-import { renderSampleGrid, renderSuggestions } from '../../public/js/pages/sample-cards.js';
-import { SAMPLES } from '../../public/js/samples.js';
+} from '../../public/js/render/views.js';
+import { renderSampleGrid, renderSuggestions } from '../../public/js/render/sampleCards.js';
+import { SAMPLES } from '../../public/js/app/samples.js';
 import { makeCard } from './fixtures.js';
 
 const XSS = '<img src=x onerror=alert(1)>';

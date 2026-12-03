@@ -4,10 +4,10 @@
  * (build the request, show progress, then open the new card or explain the failure).
  */
 import { closestOf } from '../dom.js';
-import { renderProgress } from '../pages/views.js';
+import { renderProgress } from '../render/views.js';
 import { renderEmergencyFallback } from '../render/card.js';
 import { severityLabel } from '../render/labels.js';
-import { SAMPLES, drawSampleImage } from '../samples.js';
+import { SAMPLES, drawSampleImage } from './samples.js';
 import { describeFailure, postAnalyze } from './api.js';
 
 /**
@@ -30,6 +30,8 @@ const VERIFY_STEP_DELAY_MS = 3500;
 /** Location is rounded to 3 decimals (about 100 m) before it leaves the device. */
 const LOCATION_PRECISION = 1000;
 const GEOLOCATION_OPTIONS = Object.freeze({ timeout: 8000, maximumAge: 300_000 });
+/** Heading level of the emergency fallback card under the composer's h1. */
+const FALLBACK_TITLE_LEVEL = 2;
 const FALLBACK_MESSAGE = 'We could not create an Action Card. If anyone is in danger, call now.';
 const EMPTY_INTAKE = 'Describe the situation, record a voice note, or attach a file first.';
 
@@ -56,155 +58,227 @@ const getLocation = () =>
 const isPressed = (button) => button.getAttribute('aria-pressed') === 'true';
 
 /**
- * @param {{
+ * @typedef {{
  *   els: Elements, doc: Document, status: Status, settings: Settings, attachments: Attachments, voice: VoiceNote,
  *   config: () => AppConfig, showComposer: () => void, onCreated: (card: ActionCard) => void,
- * }} deps `showComposer` navigates to /app; `onCreated` stores and opens a new card.
+ * }} ComposerDeps
+ * @typedef {ReturnType<typeof createComposerView>} ComposerView
  */
-export function createComposer({ els, doc, status, settings, attachments, voice, config, showComposer, onCreated }) {
+
+/**
+ * Character counter, busy state and progress steps of the composer.
+ * @param {Pick<ComposerDeps, 'els' | 'doc' | 'config'>} deps
+ */
+function createComposerView({ els, doc, config }) {
   let busy = false;
   let stepTimer = 0;
-
-  function updateCounter() {
+  const updateCounter = () => {
     els.charCount.textContent = `${formatCount(els.text.value.length)} / ${formatCount(config().limits.maxTextChars)} characters`;
-  }
-
-  /** Applies the server's text limit (after GET /api/config). */
-  function applyLimits() {
-    els.text.maxLength = config().limits.maxTextChars;
-    updateCounter();
-  }
-
+  };
   /** @param {number} step */
   const showStep = (step) => els.region.replaceChildren(renderProgress(step, doc));
-
-  /**
-   * aria-disabled (not `disabled`) keeps focus on the button while busy; `busy` blocks re-submits.
-   * @param {boolean} value
-   */
-  function setBusy(value) {
-    busy = value;
-    els.submitBtn.setAttribute('aria-disabled', String(value));
-    els.submitLabel.textContent = value ? 'Creating Action Card…' : 'Create Action Card';
-    els.region.setAttribute('aria-busy', String(value));
-    els.suggestions.hidden = value;
-    clearTimeout(stepTimer);
-  }
-
-  /**
-   * Fills the composer with a sample (and its generated image, if any).
-   * @param {SampleIntake} sample
-   */
-  async function loadSample(sample) {
-    els.text.value = sample.text;
-    els.liveBtn.setAttribute('aria-pressed', String(Boolean(sample.liveCheck)));
-    updateCounter();
-    status.showError('');
-    status.setFieldError('');
-    els.text.focus();
-    let note = sample.liveCheck ? ' Live web check turned on.' : '';
-    const blob = sample.image ? await drawSampleImage(sample.image.lines, doc) : null;
-    if (sample.image && blob) {
-      attachments.removeByName(sample.image.name);
-      await attachments.add([new File([blob], sample.image.name, { type: 'image/png' })]);
-      note += ` Sample image ${sample.image.name} attached.`;
-    }
-    status.announce(`Sample loaded: ${sample.title}.${note}`);
-  }
-
-  /** @param {string} id Opens the composer (if needed) and loads that sample. */
-  function useSample(id) {
-    const sample = SAMPLES.find((candidate) => candidate.id === id);
-    if (!sample) return;
-    showComposer();
-    void loadSample(sample);
-  }
-
-  /** @returns {Promise<AnalyzeRequest>} */
-  async function buildRequest() {
-    /** @type {AnalyzeRequest} */
-    const body = {
-      files: await attachments.encode(),
-      language: settings.language(),
-      country: els.countrySelect.value,
-      liveCheck: isPressed(els.liveBtn),
-    };
-    const text = els.text.value.trim();
-    if (text) body.text = text;
-    if (!isPressed(els.locationBtn)) return body;
-    const location = await getLocation();
-    if (location) body.location = location;
-    else status.announce('Location unavailable. Continuing without nearby services.');
-    return body;
-  }
-
-  /** @param {AnalyzeFailure} failure Shows the error and, when useful, the emergency number. */
-  function showFailure(failure) {
-    const view = describeFailure(failure);
-    status.showError(view.message, view.retryAfterMs);
-    status.announce('');
-    els.region.replaceChildren(
-      ...(view.showFallback
-        ? [renderEmergencyFallback(settings.selectedCountry(), FALLBACK_MESSAGE, doc, { level: 2 })]
-        : []),
-    );
-  }
-
-  /** @param {ActionCard} card Resets the composer and hands the card over. */
-  function finish(card) {
-    els.text.value = '';
-    attachments.clear();
-    updateCounter();
-    els.region.replaceChildren();
-    onCreated(card);
-    status.announce(`Action Card ready. Severity ${severityLabel(card.severity)}. ${card.summary ?? ''}`);
-  }
-
-  async function submit() {
-    if (busy) return;
-    status.showError('');
-    if (!els.text.value.trim() && !attachments.count() && !voice.isRecording()) {
-      status.setFieldError(EMPTY_INTAKE);
-      els.text.focus();
-      return;
-    }
-    status.setFieldError('');
-    setBusy(true);
-    showStep(STEP.reading);
-    await voice.finish();
-    status.announce('Analyzing your input. This usually takes 5–20 seconds…');
-    try {
-      const body = await buildRequest();
+  return {
+    updateCounter,
+    showStep,
+    isBusy: () => busy,
+    /** Applies the server's text limit (after GET /api/config). */
+    applyLimits() {
+      els.text.maxLength = config().limits.maxTextChars;
+      updateCounter();
+    },
+    /** Shows "structuring" now and "verifying" once the server usually gets there. */
+    startStructuring() {
       showStep(STEP.structuring);
       stepTimer = window.setTimeout(() => showStep(STEP.verifying), VERIFY_STEP_DELAY_MS);
-      const result = await postAnalyze(body, config().requestTimeoutMs);
-      setBusy(false);
-      if (result.card === undefined) showFailure(result);
-      else finish(result.card);
-    } catch {
-      setBusy(false);
-      showFailure({ code: 'INTERNAL' });
-    }
-  }
+    },
+    /**
+     * aria-disabled (not `disabled`) keeps focus on the button while busy; `busy` blocks re-submits.
+     * @param {boolean} value
+     */
+    setBusy(value) {
+      busy = value;
+      els.submitBtn.setAttribute('aria-disabled', String(value));
+      els.submitLabel.textContent = value ? 'Creating Action Card…' : 'Create Action Card';
+      els.region.setAttribute('aria-busy', String(value));
+      els.suggestions.hidden = value;
+      clearTimeout(stepTimer);
+    },
+  };
+}
 
-  function bind() {
-    els.text.addEventListener('input', () => {
-      updateCounter();
-      if (els.text.value.trim()) status.setFieldError('');
-    });
-    for (const toggle of [els.locationBtn, els.liveBtn]) {
-      toggle.addEventListener('click', () => toggle.setAttribute('aria-pressed', String(!isPressed(toggle))));
-    }
-    els.form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      void submit();
-    });
-    els.retryBtn.addEventListener('click', () => void submit());
-    doc.addEventListener('click', (event) => {
-      const sampleButton = closestOf(event.target, '[data-sample]', HTMLElement);
-      if (sampleButton?.dataset.sample) useSample(sampleButton.dataset.sample);
-    });
+/**
+ * Fills the composer with a sample (and its generated image, if any).
+ * @param {ComposerDeps} deps
+ * @param {ComposerView} view
+ * @param {SampleIntake} sample
+ */
+async function loadSample({ els, doc, status, attachments }, view, sample) {
+  els.text.value = sample.text;
+  els.liveBtn.setAttribute('aria-pressed', String(Boolean(sample.liveCheck)));
+  view.updateCounter();
+  status.showError('');
+  status.setFieldError('');
+  els.text.focus();
+  let note = sample.liveCheck ? ' Live web check turned on.' : '';
+  const blob = sample.image ? await drawSampleImage(sample.image.lines, doc) : null;
+  if (sample.image && blob) {
+    attachments.removeByName(sample.image.name);
+    await attachments.add([new File([blob], sample.image.name, { type: 'image/png' })]);
+    note += ` Sample image ${sample.image.name} attached.`;
   }
+  status.announce(`Sample loaded: ${sample.title}.${note}`);
+}
 
-  return { applyLimits, bind };
+/**
+ * Opens the composer (if needed) and loads sample `id`.
+ * @param {ComposerDeps} deps
+ * @param {ComposerView} view
+ * @param {string} id
+ */
+function useSample(deps, view, id) {
+  const sample = SAMPLES.find((candidate) => candidate.id === id);
+  if (!sample) return;
+  deps.showComposer();
+  void loadSample(deps, view, sample);
+}
+
+/**
+ * @param {ComposerDeps} deps
+ * @returns {Promise<AnalyzeRequest>}
+ */
+async function buildRequest({ els, status, settings, attachments }) {
+  /** @type {AnalyzeRequest} */
+  const body = {
+    files: await attachments.encode(),
+    language: settings.language(),
+    country: els.countrySelect.value,
+    liveCheck: isPressed(els.liveBtn),
+  };
+  const text = els.text.value.trim();
+  if (text) body.text = text;
+  if (!isPressed(els.locationBtn)) return body;
+  const location = await getLocation();
+  if (location) body.location = location;
+  else status.announce('Location unavailable. Continuing without nearby services.');
+  return body;
+}
+
+/**
+ * Shows the error and, when useful, the emergency number.
+ * @param {ComposerDeps} deps
+ * @param {AnalyzeFailure} failure
+ */
+function showFailure({ els, doc, status, settings }, failure) {
+  const view = describeFailure(failure);
+  status.showError(view.message, view.retryAfterMs);
+  status.announce('');
+  els.region.replaceChildren(
+    ...(view.showFallback
+      ? [renderEmergencyFallback(settings.selectedCountry(), FALLBACK_MESSAGE, doc, { level: FALLBACK_TITLE_LEVEL })]
+      : []),
+  );
+}
+
+/**
+ * Resets the composer and hands the card over.
+ * @param {ComposerDeps} deps
+ * @param {ComposerView} view
+ * @param {ActionCard} card
+ */
+function finish({ els, status, attachments, onCreated }, view, card) {
+  els.text.value = '';
+  attachments.clear();
+  view.updateCounter();
+  els.region.replaceChildren();
+  onCreated(card);
+  status.announce(`Action Card ready. Severity ${severityLabel(card.severity)}. ${card.summary ?? ''}`);
+}
+
+/**
+ * Whether there is anything to submit; otherwise shows the field error and focuses the text box.
+ * @param {ComposerDeps} deps
+ */
+function checkIntake({ els, status, attachments, voice }) {
+  if (els.text.value.trim() || attachments.count() || voice.isRecording()) {
+    status.setFieldError('');
+    return true;
+  }
+  status.setFieldError(EMPTY_INTAKE);
+  els.text.focus();
+  return false;
+}
+
+/**
+ * Submits the Intake: progress, POST /api/analyze, then the new card or the failure.
+ * @param {ComposerDeps} deps
+ * @param {ComposerView} view
+ */
+async function submit(deps, view) {
+  if (view.isBusy()) return;
+  deps.status.showError('');
+  if (!checkIntake(deps)) return;
+  view.setBusy(true);
+  view.showStep(STEP.reading);
+  await deps.voice.finish();
+  deps.status.announce('Analyzing your input. This usually takes 5–20 seconds…');
+  try {
+    const body = await buildRequest(deps);
+    view.startStructuring();
+    const result = await postAnalyze(body, deps.config().requestTimeoutMs);
+    view.setBusy(false);
+    if (result.card === undefined) showFailure(deps, result);
+    else finish(deps, view, result.card);
+  } catch {
+    view.setBusy(false);
+    showFailure(deps, { code: 'INTERNAL' });
+  }
+}
+
+/**
+ * Wires the text box, toggles, submit, retry and sample buttons.
+ * @param {ComposerDeps} deps
+ * @param {ComposerView} view
+ * @param {AbortSignal} signal Removes every listener when aborted.
+ */
+function bindComposer(deps, view, signal) {
+  const { els, doc, status } = deps;
+  const options = { signal };
+  const send = () => void submit(deps, view);
+  const onInput = () => {
+    view.updateCounter();
+    if (els.text.value.trim()) status.setFieldError('');
+  };
+  /** @param {Event} event */
+  const onSubmit = (event) => {
+    event.preventDefault();
+    send();
+  };
+  /** @param {Event} event */
+  const onSampleClick = (event) => {
+    const sampleButton = closestOf(event.target, '[data-sample]', HTMLElement);
+    if (sampleButton?.dataset.sample) useSample(deps, view, sampleButton.dataset.sample);
+  };
+  els.text.addEventListener('input', onInput, options);
+  for (const toggle of [els.locationBtn, els.liveBtn]) {
+    toggle.addEventListener('click', () => toggle.setAttribute('aria-pressed', String(!isPressed(toggle))), options);
+  }
+  els.form.addEventListener('submit', onSubmit, options);
+  els.retryBtn.addEventListener('click', send, options);
+  doc.addEventListener('click', onSampleClick, options);
+}
+
+/**
+ * The composer controller.
+ * @param {ComposerDeps} deps `showComposer` navigates to /app; `onCreated` stores and opens a new card.
+ */
+export function createComposer(deps) {
+  const view = createComposerView(deps);
+  return {
+    applyLimits: view.applyLimits,
+    /**
+     * Wires the text box, toggles, submit, retry and sample buttons.
+     * @param {AbortSignal} signal Removes every listener when aborted.
+     */
+    bind: (signal) => bindComposer(deps, view, signal),
+  };
 }

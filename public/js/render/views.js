@@ -3,17 +3,15 @@
  * Pure DOM builders for the workspace pages (card lists, call grid, breadcrumb, progress).
  * Same safety rules as the card renderers: text via textContent only, tel links validated.
  */
-import { elementFactory } from '../dom.js';
-import { icon } from '../render/icons.js';
-import { formatDomain, isVerified, severityClass, severityIcon, severityLabel } from '../render/labels.js';
+import { formatDomain, isVerified, severityClass, severityLabel } from './labels.js';
+import { builders } from './parts.js';
 import { safeTel, str } from '../safe.js';
 
 /**
- * @typedef {import('../types.js').ActionCard} ActionCard
  * @typedef {import('../types.js').CardEntry} CardEntry
  * @typedef {import('../types.js').Crumb} Crumb
  * @typedef {import('../types.js').EmergencyContact} EmergencyContact
- * @typedef {import('../render/icons.js').IconName} IconName
+ * @typedef {import('./parts.js').Builders} Builders
  */
 
 /** Labels of the submit progress steps, in order. */
@@ -39,21 +37,6 @@ export function relativeTime(then, now) {
   if (minutes < MINUTES_PER_HOUR) return `${minutes} min ago`;
   const hours = Math.floor(minutes / MINUTES_PER_HOUR);
   return hours < HOURS_PER_DAY ? `${hours} h ago` : `${Math.floor(hours / HOURS_PER_DAY)} d ago`;
-}
-
-/** @param {Document} doc */
-function builders(doc) {
-  const e = elementFactory(doc);
-  /** @param {IconName} name */
-  const i = (name) => icon(doc, name);
-  /** @param {ActionCard} card Severity icon; the colour is always backed by text. */
-  const sevIcon = (card) =>
-    e(
-      'span',
-      { class: `sev-icon ${severityClass(card.severity)}`, 'aria-hidden': 'true' },
-      i(severityIcon(card.severity)),
-    );
-  return { e, i, sevIcon };
 }
 
 /**
@@ -83,6 +66,50 @@ export function renderRecentItems(entries, doc = document) {
   );
 }
 
+/** @param {Builders} b Empty state of the /app/cards list, with a call to action. */
+function emptyCardList({ e, i }) {
+  return e(
+    'div',
+    { class: 'empty' },
+    e('span', { class: 'empty-icon', 'aria-hidden': 'true' }, i('doc')),
+    e('h2', { class: 'empty-title', text: 'No Action Cards yet' }),
+    e('p', { text: 'Cards you create appear here until you close this tab.' }),
+    e('a', { href: '/app', 'data-link': '', class: 'btn btn-dark' }, i('plus'), 'Create an Action Card'),
+  );
+}
+
+/** @param {Builders} b @param {CardEntry} entry @param {number} now One linked row of the /app/cards list. */
+function cardRow({ e, i, sevIcon }, { id, createdAt, card }, now) {
+  return e(
+    'li',
+    {},
+    e(
+      'a',
+      { href: cardHref(id), 'data-link': '', class: 'card-row' },
+      sevIcon(card),
+      e(
+        'span',
+        { class: 'card-row-body' },
+        e(
+          'span',
+          { class: 'card-row-head' },
+          e('h2', { class: 'card-row-title', text: formatDomain(card.domain) }),
+          e('span', {
+            class: `badge badge-severity ${severityClass(card.severity)}`,
+            text: `Severity: ${severityLabel(card.severity)}`,
+          }),
+        ),
+        e('span', { class: 'card-row-summary', dir: 'auto', text: str(card.summary) }),
+        e('span', {
+          class: 'card-row-meta',
+          text: `${relativeTime(createdAt, now)} · ${isVerified(card) ? 'Verified' : 'Needs review'}`,
+        }),
+      ),
+      i('chevron'),
+    ),
+  );
+}
+
 /**
  * The /app/cards list, or an empty state with a call to action.
  * @param {readonly CardEntry[]} entries Newest first.
@@ -91,51 +118,9 @@ export function renderRecentItems(entries, doc = document) {
  * @returns {HTMLElement}
  */
 export function renderCardList(entries, now, doc = document) {
-  const { e, i, sevIcon } = builders(doc);
-  if (!entries.length) {
-    return e(
-      'div',
-      { class: 'empty' },
-      e('span', { class: 'empty-icon', 'aria-hidden': 'true' }, i('doc')),
-      e('h2', { class: 'empty-title', text: 'No Action Cards yet' }),
-      e('p', { text: 'Cards you create appear here until you close this tab.' }),
-      e('a', { href: '/app', 'data-link': '', class: 'btn btn-dark' }, i('plus'), 'Create an Action Card'),
-    );
-  }
-  return e(
-    'ul',
-    { class: 'card-list' },
-    ...entries.map(({ id, createdAt, card }) =>
-      e(
-        'li',
-        {},
-        e(
-          'a',
-          { href: cardHref(id), 'data-link': '', class: 'card-row' },
-          sevIcon(card),
-          e(
-            'span',
-            { class: 'card-row-body' },
-            e(
-              'span',
-              { class: 'card-row-head' },
-              e('h2', { class: 'card-row-title', text: formatDomain(card.domain) }),
-              e('span', {
-                class: `badge badge-severity ${severityClass(card.severity)}`,
-                text: `Severity: ${severityLabel(card.severity)}`,
-              }),
-            ),
-            e('span', { class: 'card-row-summary', dir: 'auto', text: str(card.summary) }),
-            e('span', {
-              class: 'card-row-meta',
-              text: `${relativeTime(createdAt, now)} · ${isVerified(card) ? 'Verified' : 'Needs review'}`,
-            }),
-          ),
-          i('chevron'),
-        ),
-      ),
-    ),
-  );
+  const b = builders(doc);
+  if (!entries.length) return emptyCardList(b);
+  return b.e('ul', { class: 'card-list' }, ...entries.map((entry) => cardRow(b, entry, now)));
 }
 
 /**
@@ -176,7 +161,7 @@ export function renderCallGrid(contacts, doc = document) {
  * @returns {HTMLOListElement}
  */
 export function renderBreadcrumb(crumbs, doc = document) {
-  const e = elementFactory(doc);
+  const { e } = builders(doc);
   return e(
     'ol',
     {},

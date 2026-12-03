@@ -6,13 +6,11 @@
 import { byId } from '../dom.js';
 
 /**
- * @param {Document} [doc]
+ * The Intake composer.
+ * @param {Document} doc
  */
-export function getElements(doc = document) {
-  const countrySelect = byId('country-select', HTMLSelectElement, doc);
-  const languageSelect = byId('language-select', HTMLSelectElement, doc);
+function composerElements(doc) {
   return {
-    // composer
     form: byId('intake-form', HTMLFormElement, doc),
     text: byId('intake-text', HTMLTextAreaElement, doc),
     intakeError: byId('intake-error', HTMLElement, doc),
@@ -31,7 +29,17 @@ export function getElements(doc = document) {
     suggestions: byId('suggestions', HTMLElement, doc),
     sampleList: byId('sample-list', HTMLUListElement, doc),
     sampleGrid: byId('sample-grid', HTMLUListElement, doc),
-    // settings
+  };
+}
+
+/**
+ * Country and language selects, the SOS chip and the emergency page.
+ * @param {Document} doc
+ */
+function settingsElements(doc) {
+  const countrySelect = byId('country-select', HTMLSelectElement, doc);
+  const languageSelect = byId('language-select', HTMLSelectElement, doc);
+  return {
     countrySelect,
     languageSelect,
     countrySelects: [
@@ -45,7 +53,15 @@ export function getElements(doc = document) {
     sosCountry: byId('sos-country', HTMLElement, doc),
     countryName: byId('country-name', HTMLElement, doc),
     callSlot: byId('call-slot', HTMLElement, doc),
-    // sidebar
+  };
+}
+
+/**
+ * Sidebar: brand menu, search, Recent and the mobile drawer.
+ * @param {Document} doc
+ */
+function sidebarElements(doc) {
+  return {
     sidebar: byId('sidebar', HTMLElement, doc),
     backdrop: byId('sidebar-backdrop', HTMLElement, doc),
     menuBtn: byId('menu-btn', HTMLButtonElement, doc),
@@ -59,18 +75,33 @@ export function getElements(doc = document) {
     recentEmpty: byId('recent-empty', HTMLElement, doc),
     recentMore: byId('recent-more', HTMLButtonElement, doc),
     recentMoreLabel: byId('recent-more-label', HTMLElement, doc),
-    // pages
+  };
+}
+
+/**
+ * Page slots and the user feedback regions.
+ * @param {Document} doc
+ */
+function pageElements(doc) {
+  return {
     breadcrumb: byId('breadcrumb', HTMLElement, doc),
     cardListSlot: byId('card-list-slot', HTMLElement, doc),
     cardDoc: byId('card-doc', HTMLElement, doc),
     summarySlot: byId('summary-slot', HTMLElement, doc),
     topPrint: byId('top-print', HTMLButtonElement, doc),
-    // status
     status: byId('status', HTMLElement, doc),
     errorBox: byId('error', HTMLElement, doc),
     errorText: byId('error-text', HTMLElement, doc),
     retryBtn: byId('retry-btn', HTMLButtonElement, doc),
   };
+}
+
+/**
+ * Every static element the workspace uses.
+ * @param {Document} [doc]
+ */
+export function getElements(doc = document) {
+  return { ...composerElements(doc), ...settingsElements(doc), ...sidebarElements(doc), ...pageElements(doc) };
 }
 
 /** @typedef {ReturnType<typeof getElements>} Elements */

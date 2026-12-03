@@ -43,3 +43,10 @@ export function toEnvelope(err: AppError, requestId: string): ErrorEnvelope {
     },
   };
 }
+
+/** HTTP status carried by an SDK or body-parser error, if any. */
+export function httpStatusOf(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const status = (err as { status?: unknown }).status;
+  return typeof status === 'number' ? status : undefined;
+}

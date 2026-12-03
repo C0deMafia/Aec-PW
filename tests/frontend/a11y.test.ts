@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import axe from 'axe-core';
 import { JSDOM } from 'jsdom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { initWorkspace } from '../../public/js/app.js';
 import { renderActionCard, renderEmergencyFallback } from '../../public/js/render/card.js';
 import { renderSummaryCard } from '../../public/js/render/summary.js';
 import { makeCard } from './fixtures.js';
@@ -97,7 +98,7 @@ describe('app.html (static) accessibility', () => {
 });
 
 describe('every workspace view has zero axe violations', () => {
-  beforeAll(async () => {
+  beforeAll(() => {
     window.scrollTo = vi.fn() as never;
     sessionStorage.setItem(
       'lifebridge.cards.v1',
@@ -112,7 +113,7 @@ describe('every workspace view has zero axe violations', () => {
       'fetch',
       vi.fn(async () => new Response('{}', { status: 500 })),
     );
-    await import('../../public/js/app.js');
+    initWorkspace(document, window);
   });
 
   it.each([

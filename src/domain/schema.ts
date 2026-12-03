@@ -40,7 +40,9 @@ export const IntakeFileSchema = z
       .string()
       .min(4)
       .regex(BASE64_RE, 'must be base64')
-      .refine((d) => base64DecodedBytes(d) <= MAX_FILE_BYTES, { message: 'file exceeds 5 MB' }),
+      .refine((d) => base64DecodedBytes(d) <= MAX_FILE_BYTES, {
+        message: `file exceeds ${MAX_FILE_BYTES / (1024 * 1024)} MB`,
+      }),
   })
   .strict();
 
@@ -70,7 +72,7 @@ export type AnalyzeRequest = z.infer<typeof AnalyzeRequestSchema>;
 /* Model output (Gemini structured response)                           */
 /* ------------------------------------------------------------------ */
 
-export const DOMAINS = [
+const DOMAINS = [
   'medical_emergency',
   'medical_history',
   'road_accident',
@@ -82,8 +84,8 @@ export const DOMAINS = [
 ] as const;
 
 export const SEVERITIES = ['critical', 'high', 'moderate', 'low'] as const;
-export const ACTORS = ['caller', 'bystander', 'caregiver', 'authority'] as const;
-export const TIMEFRAMES = ['immediately', 'within_1_hour', 'today', 'ongoing'] as const;
+const ACTORS = ['caller', 'bystander', 'caregiver', 'authority'] as const;
+const TIMEFRAMES = ['immediately', 'within_1_hour', 'today', 'ongoing'] as const;
 export const SERVICES = [
   'general_emergency',
   'ambulance',
@@ -94,11 +96,24 @@ export const SERVICES = [
   'women_helpline',
 ] as const;
 
+/** Upper bounds applied after validation so oversized model answers are trimmed, not rejected. */
+export const OUTPUT_LIMITS = {
+  facts: 15,
+  actions: 8,
+  redFlags: 6,
+  missingInformation: 5,
+  sourceTextChars: 20_000,
+  fieldChars: 600,
+  labelChars: 80,
+  evidenceChars: 200,
+  detectedLanguageChars: 60,
+} as const;
+
 export type Domain = (typeof DOMAINS)[number];
 export type Severity = (typeof SEVERITIES)[number];
 export type Service = (typeof SERVICES)[number];
 
-export const ModelFactSchema = z.object({
+const ModelFactSchema = z.object({
   label: z.string().min(1).describe('Short name of the fact, e.g. "Allergy", "Location", "Injury".'),
   value: z.string().min(1).describe('Normalized value of the fact in the output language.'),
   evidence: z
@@ -127,26 +142,21 @@ export const ModelOutputSchema = z.object({
   domain: z.enum(DOMAINS).describe('Best matching situation category.'),
   severity: z.enum(SEVERITIES).describe('critical = life threatening now; high = urgent within hours; moderate; low.'),
   summary: z.string().min(1).describe('2-3 sentence plain-language summary in the output language.'),
-  facts: z.array(ModelFactSchema).describe('Up to 15 key structured facts.'),
-  actions: z.array(ModelActionSchema).min(1).describe('Up to 8 actions ordered by priority, most urgent first.'),
-  redFlags: z.array(z.string()).describe('Up to 6 warning signs that require escalation.'),
-  missingInformation: z.array(z.string()).describe('Up to 5 questions whose answers would change the plan.'),
+  facts: z.array(ModelFactSchema).describe(`Up to ${OUTPUT_LIMITS.facts} key structured facts.`),
+  actions: z
+    .array(ModelActionSchema)
+    .min(1)
+    .describe(`Up to ${OUTPUT_LIMITS.actions} actions ordered by priority, most urgent first.`),
+  redFlags: z.array(z.string()).describe(`Up to ${OUTPUT_LIMITS.redFlags} warning signs that require escalation.`),
+  missingInformation: z
+    .array(z.string())
+    .describe(`Up to ${OUTPUT_LIMITS.missingInformation} questions whose answers would change the plan.`),
   services: z.array(z.enum(SERVICES)).describe('Emergency services relevant to this situation.'),
 });
 
 export type ModelOutput = z.infer<typeof ModelOutputSchema>;
 export type ModelFact = z.infer<typeof ModelFactSchema>;
 export type ModelAction = z.infer<typeof ModelActionSchema>;
-
-/** Upper bounds applied after validation so oversized model answers are trimmed, not rejected. */
-export const OUTPUT_LIMITS = {
-  facts: 15,
-  actions: 8,
-  redFlags: 6,
-  missingInformation: 5,
-  sourceTextChars: 20_000,
-  fieldChars: 600,
-} as const;
 
 /**
  * JSON Schema passed to Gemini as `responseJsonSchema`, generated from the zod
@@ -175,8 +185,20 @@ export interface VerifiedAction extends ModelAction {
   flags: ActionFlag[];
 }
 
+/** Every check the Verification Engine can report (typos in check ids fail type-checking). */
+export type CheckId =
+  | 'schema'
+  | 'evidence_grounding'
+  | 'low_confidence'
+  | 'phone_number_guard'
+  | 'dosage_guard'
+  | 'critical_escalation'
+  | 'contact_resolution'
+  | 'prompt_injection'
+  | 'live_check';
+
 export interface VerificationCheck {
-  id: string;
+  id: CheckId;
   status: CheckStatus;
   message: string;
 }

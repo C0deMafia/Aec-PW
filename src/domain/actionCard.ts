@@ -19,6 +19,11 @@ export const DISCLAIMER =
 
 export const SMS_MAX_CHARS = 300;
 
+/** Budget for each part of the SMS text so the whole message fits {@link SMS_MAX_CHARS}. */
+const SMS_PART_CHARS = { summary: 140, firstAction: 80 } as const;
+/** Decimal places for coordinates: 4 in the SMS (about 11 m), 5 in map searches (about 1 m). */
+const SMS_COORD_DECIMALS = 4;
+
 export interface Coordinates {
   lat: number;
   lng: number;
@@ -73,12 +78,18 @@ export function buildSmsText(input: {
   contacts: readonly EmergencyContact[];
   location: Coordinates | undefined;
 }): string {
-  const parts = [`[LifeBridge ${SEVERITY_TAG[input.severity]}]`, truncate(squish(input.summary), 140)];
-  if (input.firstAction !== undefined) parts.push(`Do now: ${truncate(squish(input.firstAction), 80)}`);
+  const parts = [
+    `[LifeBridge ${SEVERITY_TAG[input.severity]}]`,
+    truncate(squish(input.summary), SMS_PART_CHARS.summary),
+  ];
+  if (input.firstAction !== undefined)
+    parts.push(`Do now: ${truncate(squish(input.firstAction), SMS_PART_CHARS.firstAction)}`);
   const primary = input.contacts[0];
   if (primary !== undefined) parts.push(`Call ${primary.number}.`);
   if (input.location !== undefined) {
-    parts.push(`Loc: ${input.location.lat.toFixed(4)},${input.location.lng.toFixed(4)}`);
+    parts.push(
+      `Loc: ${input.location.lat.toFixed(SMS_COORD_DECIMALS)},${input.location.lng.toFixed(SMS_COORD_DECIMALS)}`,
+    );
   }
   return truncate(parts.join(' '), SMS_MAX_CHARS);
 }
@@ -89,6 +100,7 @@ const clip = (s: string): string => truncate(s, OUTPUT_LIMITS.fieldChars);
 export function buildActionCard(input: BuildCardInput): ActionCard {
   const { output, verification, country, location } = input;
   const contacts = resolveContacts(country, verification.services);
+  // +1 leaves room for the "call now" step the escalation check may prepend.
   const actions = verification.actions.slice(0, OUTPUT_LIMITS.actions + 1).map((a) => ({
     ...a,
     instruction: clip(a.instruction),
@@ -109,13 +121,13 @@ export function buildActionCard(input: BuildCardInput): ActionCard {
     domain: output.domain,
     severity: output.severity,
     summary,
-    detectedLanguage: truncate(output.detectedLanguage, 60),
+    detectedLanguage: truncate(output.detectedLanguage, OUTPUT_LIMITS.detectedLanguageChars),
     sourceText: truncate(output.sourceText, OUTPUT_LIMITS.sourceTextChars),
     facts: verification.facts.slice(0, OUTPUT_LIMITS.facts).map((f) => ({
       ...f,
-      label: truncate(f.label, 80),
+      label: truncate(f.label, OUTPUT_LIMITS.labelChars),
       value: clip(f.value),
-      evidence: truncate(f.evidence, 200),
+      evidence: truncate(f.evidence, OUTPUT_LIMITS.evidenceChars),
     })),
     actions,
     redFlags: verification.redFlags.slice(0, OUTPUT_LIMITS.redFlags).map(clip),

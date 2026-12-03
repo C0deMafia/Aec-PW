@@ -4,15 +4,15 @@
  * (read aloud, copy SMS, download JSON, print).
  */
 import { closestOf, elementFactory } from '../dom.js';
-import { renderActionCard } from '../render/card.js';
+import { CARD_TITLE_ID, renderActionCard } from '../render/card.js';
 import { formatDomain } from '../render/labels.js';
-import { buildPlainText } from '../render/plain-text.js';
-import { renderSummaryCard } from '../render/summary.js';
+import { buildPlainText } from '../render/plainText.js';
+import { TOOL_IDS, renderSummaryCard } from '../render/summary.js';
 import { lookup } from '../safe.js';
 
 /**
  * @typedef {import('../types.js').ActionCard} ActionCard
- * @typedef {import('../pages/store.js').CardStore} CardStore
+ * @typedef {import('./store.js').CardStore} CardStore
  * @typedef {import('./elements.js').Elements} Elements
  * @typedef {import('./status.js').Status} Status
  * @typedef {{ title: string, heading: HTMLElement | null }} PageView
@@ -23,78 +23,146 @@ const SPEECH_RATE = 0.95;
 /** The download link's object URL is released after the browser has started the download. */
 const REVOKE_URL_DELAY_MS = 1000;
 const NOT_FOUND_TITLE = 'Action Card not found';
+/** The card title is the page's h1. */
+const PAGE_TITLE_LEVEL = 1;
+/** Indentation of the downloaded JSON. */
+const JSON_INDENT = 2;
 
 /**
- * @param {{ els: Elements, store: CardStore, status: Status, doc: Document, win: Window }} deps
+ * @typedef {{ els: Elements, store: CardStore, status: Status, doc: Document, win: Window }} CardPageDeps
  */
-export function createCardPage({ els, store, status, doc, win }) {
+
+/**
+ * Read aloud. Toggle pattern: the accessible name stays "Read aloud"; aria-pressed shows whether it is speaking.
+ * @param {Document} doc
+ * @param {Window} win
+ */
+function createSpeech(doc, win) {
+  const button = () => doc.getElementById(TOOL_IDS.speak);
+  function stop() {
+    win.speechSynthesis?.cancel();
+    button()?.setAttribute('aria-pressed', 'false');
+  }
+  return {
+    stop,
+    /** @param {ActionCard | null} card Speaks the card, or stops when already speaking. */
+    toggle(card) {
+      if (!card || button()?.getAttribute('aria-pressed') === 'true') return stop();
+      const utterance = new SpeechSynthesisUtterance(buildPlainText(card));
+      utterance.lang = card.meta?.outputLanguage ?? 'en';
+      utterance.rate = SPEECH_RATE;
+      utterance.addEventListener('end', stop);
+      utterance.addEventListener('error', stop);
+      win.speechSynthesis.cancel();
+      win.speechSynthesis.speak(utterance);
+      button()?.setAttribute('aria-pressed', 'true');
+    },
+  };
+}
+
+/**
+ * Copies the card's SMS text to the clipboard.
+ * @param {Pick<CardPageDeps, 'status' | 'win'>} deps
+ * @param {ActionCard | null} card
+ */
+async function copySms({ status, win }, card) {
+  try {
+    await win.navigator.clipboard.writeText(String(card?.smsText ?? ''));
+    status.announce('SMS text copied to the clipboard.');
+  } catch {
+    status.showError('Copy failed: your browser blocked clipboard access.');
+  }
+}
+
+/**
+ * Downloads the card as a JSON file.
+ * @param {Pick<CardPageDeps, 'status' | 'doc'>} deps
+ * @param {ActionCard | null} card
+ */
+function downloadJson({ status, doc }, card) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(card, null, JSON_INDENT)], { type: 'application/json' }));
+  const id = String(card?.meta?.requestId ?? 'lifebridge').replace(/[^\w-]/g, '');
+  const link = elementFactory(doc)('a', { href: url, download: `action-card-${id}.json` });
+  doc.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_URL_DELAY_MS);
+  status.announce('Action Card downloaded as JSON.');
+}
+
+/**
+ * Not-found message for a card id this tab does not have.
+ * @param {Pick<CardPageDeps, 'els' | 'doc'>} deps
+ * @returns {PageView}
+ */
+function renderMissing({ els, doc }) {
   const e = elementFactory(doc);
+  els.cardDoc.replaceChildren(
+    e(
+      'div',
+      { class: 'empty' },
+      e('h1', { id: CARD_TITLE_ID, class: 'display', tabindex: '-1', text: NOT_FOUND_TITLE }),
+      e('p', { text: 'Cards are kept only in the browser tab that created them. It may have been closed.' }),
+      e('a', { href: '/app/cards', 'data-link': '', class: 'btn btn-dark', text: 'See your Action Cards' }),
+    ),
+  );
+  els.summarySlot.replaceChildren();
+  els.summarySlot.hidden = true;
+  return { title: NOT_FOUND_TITLE, heading: doc.getElementById(CARD_TITLE_ID) };
+}
+
+/**
+ * Renders `card` and its summary; Read aloud is hidden when the browser cannot speak.
+ * @param {Pick<CardPageDeps, 'els' | 'doc' | 'win'>} deps
+ * @param {ActionCard} card
+ * @returns {PageView}
+ */
+function renderCard({ els, doc, win }, card) {
+  els.cardDoc.replaceChildren(renderActionCard(card, doc, { level: PAGE_TITLE_LEVEL }));
+  els.summarySlot.replaceChildren(renderSummaryCard(card, doc));
+  els.summarySlot.hidden = false;
+  const speak = doc.getElementById(TOOL_IDS.speak);
+  if (speak) speak.hidden = !('speechSynthesis' in win);
+  return { title: formatDomain(card.domain), heading: doc.getElementById(CARD_TITLE_ID) };
+}
+
+/**
+ * Wires the card tools, the top-bar Print button and print preparation.
+ * @param {Pick<CardPageDeps, 'els' | 'win'>} deps
+ * @param {Readonly<Record<string, () => void>>} tools Summary card tool buttons by id.
+ * @param {AbortSignal} signal Removes every listener when aborted.
+ */
+function bindCardPage({ els, win }, tools, signal) {
+  /** @param {Event} event */
+  const onToolClick = (event) => {
+    const button = closestOf(event.target, 'button', HTMLButtonElement);
+    lookup(tools, button?.id)?.();
+  };
+  const openDetails = () => {
+    for (const details of els.cardDoc.querySelectorAll('details')) details.open = true;
+  };
+  els.summarySlot.addEventListener('click', onToolClick, { signal });
+  els.topPrint.addEventListener('click', () => win.print(), { signal });
+  win.addEventListener('beforeprint', openDetails, { signal });
+}
+
+/**
+ * The /app/cards/<id> page controller.
+ * @param {CardPageDeps} deps
+ */
+export function createCardPage(deps) {
+  const { store, doc, win } = deps;
+  const speech = createSpeech(doc, win);
   /** Card on screen, used by the tools. @type {ActionCard | null} */
   let card = null;
 
-  const speakButton = () => doc.getElementById('speak-btn');
-
-  /** Toggle pattern: the accessible name stays "Read aloud"; aria-pressed shows whether it is speaking. */
-  function stopSpeaking() {
-    win.speechSynthesis?.cancel();
-    speakButton()?.setAttribute('aria-pressed', 'false');
-  }
-
-  function toggleSpeaking() {
-    if (!card || speakButton()?.getAttribute('aria-pressed') === 'true') return stopSpeaking();
-    const utterance = new SpeechSynthesisUtterance(buildPlainText(card));
-    utterance.lang = card.meta?.outputLanguage ?? 'en';
-    utterance.rate = SPEECH_RATE;
-    utterance.addEventListener('end', stopSpeaking);
-    utterance.addEventListener('error', stopSpeaking);
-    win.speechSynthesis.cancel();
-    win.speechSynthesis.speak(utterance);
-    speakButton()?.setAttribute('aria-pressed', 'true');
-  }
-
-  async function copySms() {
-    try {
-      await win.navigator.clipboard.writeText(String(card?.smsText ?? ''));
-      status.announce('SMS text copied to the clipboard.');
-    } catch {
-      status.showError('Copy failed: your browser blocked clipboard access.');
-    }
-  }
-
-  function downloadJson() {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' }));
-    const id = String(card?.meta?.requestId ?? 'lifebridge').replace(/[^\w-]/g, '');
-    const link = e('a', { href: url, download: `action-card-${id}.json` });
-    doc.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_URL_DELAY_MS);
-    status.announce('Action Card downloaded as JSON.');
-  }
-
   /** @type {Readonly<Record<string, () => void>>} Summary card tool buttons by id. */
-  const TOOLS = Object.freeze({
-    'speak-btn': toggleSpeaking,
-    'copy-btn': () => void copySms(),
-    'download-btn': downloadJson,
-    'print-btn': () => win.print(),
+  const tools = Object.freeze({
+    [TOOL_IDS.speak]: () => speech.toggle(card),
+    [TOOL_IDS.copy]: () => void copySms(deps, card),
+    [TOOL_IDS.download]: () => downloadJson(deps, card),
+    [TOOL_IDS.print]: () => win.print(),
   });
-
-  /** @returns {PageView} */
-  function renderMissing() {
-    els.cardDoc.replaceChildren(
-      e(
-        'div',
-        { class: 'empty' },
-        e('h1', { id: 'card-title', class: 'display', tabindex: '-1', text: NOT_FOUND_TITLE }),
-        e('p', { text: 'Cards are kept only in the browser tab that created them. It may have been closed.' }),
-        e('a', { href: '/app/cards', 'data-link': '', class: 'btn btn-dark', text: 'See your Action Cards' }),
-      ),
-    );
-    els.summarySlot.replaceChildren();
-    els.summarySlot.hidden = true;
-    return { title: NOT_FOUND_TITLE, heading: doc.getElementById('card-title') };
-  }
 
   /**
    * Shows the stored card `id` (or a not-found message).
@@ -103,34 +171,21 @@ export function createCardPage({ els, store, status, doc, win }) {
    */
   function render(id) {
     const entry = id === undefined ? null : store.get(id);
-    if (!entry) return renderMissing();
+    if (!entry) return renderMissing(deps);
     card = entry.card;
-    els.cardDoc.replaceChildren(renderActionCard(card, doc, { level: 1 }));
-    els.summarySlot.replaceChildren(renderSummaryCard(card, doc));
-    els.summarySlot.hidden = false;
-    const speak = speakButton();
-    if (speak) speak.hidden = !('speechSynthesis' in win);
-    return { title: formatDomain(card.domain), heading: doc.getElementById('card-title') };
+    return renderCard(deps, card);
   }
 
-  /** Called before any page renders: stops speech and forgets the card. */
-  function leave() {
-    stopSpeaking();
-    card = null;
-  }
-
-  function bind() {
-    els.summarySlot.addEventListener('click', (event) => {
-      const button = closestOf(event.target, 'button', HTMLButtonElement);
-      lookup(TOOLS, button?.id)?.();
-    });
-    els.topPrint.addEventListener('click', () => win.print());
-    win.addEventListener('beforeprint', () => {
-      for (const details of els.cardDoc.querySelectorAll('details')) details.open = true;
-    });
-  }
-
-  return { render, leave, bind };
+  return {
+    render,
+    /** Called before any page renders: stops speech and forgets the card. */
+    leave() {
+      speech.stop();
+      card = null;
+    },
+    /** @param {AbortSignal} signal Wires the card tools; aborting removes the listeners. */
+    bind: (signal) => bindCardPage(deps, tools, signal),
+  };
 }
 
 /** @typedef {ReturnType<typeof createCardPage>} CardPage */

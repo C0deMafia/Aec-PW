@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NOT_FOUND, ROUTES, createRouter, isInternalLink, matchRoute } from '../../public/js/router.js';
+import { NOT_FOUND, ROUTES, createRouter, isInternalLink, matchRoute } from '../../public/js/app/router.js';
 
 describe('matchRoute', () => {
   it.each([
