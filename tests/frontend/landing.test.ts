@@ -277,6 +277,34 @@ describe('initTabs', () => {
     expect(controller?.playing).toBe(true);
   });
 
+  it('play() while already playing keeps the running timer', () => {
+    controller = initTabs(root(), { interval: 1000 });
+    vi.advanceTimersByTime(600);
+    controller?.play();
+    vi.advanceTimersByTime(400);
+    expect(selectedKeys()).toEqual(['photos']);
+  });
+
+  it('play() overrides a focus hold', () => {
+    controller = initTabs(root(), { interval: 1000 });
+    tabs()[0]?.focus();
+    expect(root().classList.contains('is-held')).toBe(true);
+    controller?.play();
+    expect(root().classList.contains('is-held')).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(selectedKeys()).toEqual(['photos']);
+  });
+
+  it('focus leaving the toggle does not restart the timer', () => {
+    controller = initTabs(root(), { interval: 1000 });
+    vi.advanceTimersByTime(600);
+    const toggle = $('[data-autoplay-toggle]');
+    toggle.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    toggle.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
+    vi.advanceTimersByTime(400);
+    expect(selectedKeys()).toEqual(['photos']);
+  });
+
   it('does not auto-advance under reduced motion until the user presses play', () => {
     controller = initTabs(root(), { interval: 1000, reducedMotion: true });
     expect(controller?.playing).toBe(false);
@@ -315,6 +343,8 @@ interface FakeWin {
   requestAnimationFrame(fn: () => void): number;
   cancelAnimationFrame(id: number): void;
   getComputedStyle(el: Element): { getPropertyValue(name: string): string };
+  setTimeout(fn: () => void, ms: number): number;
+  clearTimeout(id: number): void;
   flush(): void;
 }
 
@@ -335,6 +365,9 @@ function fakeWindow(vars: Record<string, string> = { '--band': ' 28px', '--hero-
     },
     cancelAnimationFrame: vi.fn(),
     getComputedStyle: () => ({ getPropertyValue: (name: string) => vars[name] ?? '' }),
+    // Delegate to the (possibly faked) global timers, looked up at call time.
+    setTimeout: (fn, ms) => Number(setTimeout(fn, ms)),
+    clearTimeout: (id) => clearTimeout(id),
     flush() {
       win.frames.splice(0).forEach((fn) => fn());
     },
@@ -497,6 +530,17 @@ describe('initLanding', () => {
     expect(page.tabs?.playing).toBe(false);
     vi.advanceTimersByTime(DEFAULT_INTERVAL * 3);
     expect(page.tabs?.key).toBe('voice');
+    page.destroy();
+  });
+
+  it('condenses the hero on a page without a nav', () => {
+    $('[data-nav-root]').remove();
+    setSlotHeight($('[data-hero-slot]'), 788);
+    const win = Object.assign(fakeWindow(), { matchMedia: stubMatchMedia(false) });
+    const page = initLanding(document, win as unknown as Window & typeof globalThis, { mount: () => () => {} });
+    win.scrollY = 496;
+    page.hero?.update();
+    expect(page.hero?.condensed).toBe(true);
     page.destroy();
   });
 

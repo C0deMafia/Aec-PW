@@ -22,8 +22,9 @@ export function buildPlainText(card) {
   const contacts = list(card.contacts).map((contact) => `${str(contact.label)}: ${spellDigits(contact.number)}`);
   if (contacts.length) lines.push(`Emergency contacts. ${contacts.join('. ')}.`);
   const actions = list(card.actions);
-  if (actions.length)
+  if (actions.length) {
     lines.push('What to do now.', ...actions.map((action, n) => `Step ${n + 1}. ${str(action.instruction)}`));
+  }
   const redFlags = list(card.redFlags);
   if (redFlags.length) lines.push(`Red flags. ${redFlags.join('. ')}`);
   const missing = list(card.missingInformation);

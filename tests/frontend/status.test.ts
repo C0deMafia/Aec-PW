@@ -16,7 +16,7 @@ function setup() {
     intakeError: get('intake-error'),
     text: get('text') as HTMLTextAreaElement,
   };
-  return { els, status: createStatus(els) };
+  return { els, status: createStatus(els, window) };
 }
 
 describe('createStatus', () => {

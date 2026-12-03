@@ -109,7 +109,7 @@ describe('file encoding and downscaling helpers', () => {
 
   it('returns non-images unchanged', async () => {
     const pdf = fakeFile('a.pdf', 'application/pdf', 100);
-    await expect(downscaleImage(pdf)).resolves.toBe(pdf);
+    await expect(downscaleImage(pdf, document)).resolves.toBe(pdf);
   });
 
   it('re-encodes large images as JPEG within 1600 px', async () => {
@@ -124,7 +124,7 @@ describe('file encoding and downscaling helpers', () => {
       drawImage,
     } as unknown as CanvasRenderingContext2D);
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => cb(new Blob(['jpg'], { type })));
-    const out = await downscaleImage(fakeFile('photo.png', 'image/png', 3 * MB));
+    const out = await downscaleImage(fakeFile('photo.png', 'image/png', 3 * MB), document);
     expect(out.name).toBe('photo.jpg');
     expect(out.type).toBe('image/jpeg');
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1600, 1200);
@@ -135,13 +135,27 @@ describe('file encoding and downscaling helpers', () => {
       'createImageBitmap',
       vi.fn(async () => ({ width: 100, height: 100, close })),
     );
-    await expect(downscaleImage(small)).resolves.toBe(small);
+    await expect(downscaleImage(small, document)).resolves.toBe(small);
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps a large image as it is when the browser cannot draw on a canvas', async () => {
+    const close = vi.fn();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 4000, height: 3000, close })),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const photo = fakeFile('photo.png', 'image/png', 3 * MB);
+    await expect(downscaleImage(photo, document)).resolves.toBe(photo);
+    expect(close).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
   it('trims long file names to the server limit', () => {
     expect(safeFileName('x'.repeat(200))).toHaveLength(120);
     expect(safeFileName('  ')).toBe('upload');
+    expect(safeFileName(undefined as unknown as string)).toBe('upload');
   });
 });
 

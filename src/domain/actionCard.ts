@@ -82,8 +82,9 @@ export function buildSmsText(input: {
     `[LifeBridge ${SEVERITY_TAG[input.severity]}]`,
     truncate(squish(input.summary), SMS_PART_CHARS.summary),
   ];
-  if (input.firstAction !== undefined)
+  if (input.firstAction !== undefined) {
     parts.push(`Do now: ${truncate(squish(input.firstAction), SMS_PART_CHARS.firstAction)}`);
+  }
   const primary = input.contacts[0];
   if (primary !== undefined) parts.push(`Call ${primary.number}.`);
   if (input.location !== undefined) {

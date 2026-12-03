@@ -47,7 +47,7 @@ export function langOf(card) {
  * @param {string} lang
  * @returns {'rtl' | 'ltr'}
  */
-export const dirOf = (lang) => (RTL_LANGS.has(lang.split('-')[0]?.toLowerCase() ?? '') ? 'rtl' : 'ltr');
+export const dirOf = (lang) => (RTL_LANGS.has(lang.replace(/-[\s\S]*$/, '').toLowerCase()) ? 'rtl' : 'ltr');
 
 /**
  * One-line provenance, e.g. `Model gemini · Fresh result · 2140 ms · Ref req-1`.

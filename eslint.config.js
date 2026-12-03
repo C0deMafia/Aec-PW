@@ -2,16 +2,19 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
-/** Size and complexity limits shared by server and browser code. */
+/** Readability, size and complexity rules shared by server and browser code. */
 const qualityRules = {
   eqeqeq: ['error', 'always'],
+  curly: ['error', 'multi-line'],
   'no-console': 'error',
+  'no-var': 'error',
+  'object-shorthand': 'error',
+  'prefer-const': 'error',
+  'no-else-return': 'error',
   complexity: ['error', 12],
   'max-depth': ['error', 3],
   'max-params': ['error', 5],
   'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
-  'prefer-const': 'error',
-  'no-else-return': 'error',
 };
 
 export default tseslint.config(
@@ -22,11 +25,9 @@ export default tseslint.config(
     files: ['src/**/*.ts', 'tests/**/*.ts'],
     languageOptions: { globals: globals.node },
     rules: {
+      ...qualityRules,
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
-      eqeqeq: ['error', 'always'],
-      'no-console': 'error',
-      ...qualityRules,
     },
   },
   {
@@ -39,17 +40,8 @@ export default tseslint.config(
     files: ['public/js/**/*.js'],
     languageOptions: { globals: globals.browser, sourceType: 'module' },
     rules: {
-      eqeqeq: ['error', 'always'],
-      'no-console': 'error',
+      ...qualityRules,
       'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
-      complexity: ['error', 12],
-      'max-depth': ['error', 3],
-      'max-params': ['error', 5],
-      'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
-      'prefer-const': 'error',
-      'no-else-return': 'error',
-      'no-var': 'error',
-      'object-shorthand': 'error',
     },
   },
 );

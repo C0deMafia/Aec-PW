@@ -1,6 +1,11 @@
 /* LifeBridge workspace, part 2 of 3: alert & toast, the New Action Card composer and the sub pages
    (Action Cards, Samples, Emergency numbers, How verification works). Loaded after app-shell.css. */
 
+/* Contents
+   1. Alert & toast
+   2. New Action Card   hero, composer, attachments, progress, suggestions
+   3. Sub pages         Action Cards list, Samples, Emergency numbers, How verification works */
+
 /* ---------------------------------------------------------------- alert & toast */
 
 .alert.is-visible {

@@ -4,8 +4,12 @@ import { vi } from 'vitest';
 export class FakeMediaRecorder {
   static instances: FakeMediaRecorder[] = [];
   static failOn: 'construct' | 'start' | null = null;
+  /** Formats `isTypeSupported` accepts. */
+  static supported: string[] = ['audio/webm'];
+  /** Overrides the `mimeType` the recorder reports (some browsers report ''). */
+  static reportedType: string | null = null;
   static isTypeSupported(type: string): boolean {
-    return type === 'audio/webm';
+    return FakeMediaRecorder.supported.includes(type);
   }
 
   state: 'inactive' | 'recording' = 'inactive';
@@ -16,7 +20,7 @@ export class FakeMediaRecorder {
 
   constructor(_stream: unknown, options?: { mimeType?: string }) {
     if (FakeMediaRecorder.failOn === 'construct') throw new Error('construct failed');
-    this.mimeType = options?.mimeType ?? '';
+    this.mimeType = FakeMediaRecorder.reportedType ?? options?.mimeType ?? '';
     FakeMediaRecorder.instances.push(this);
   }
 
@@ -34,6 +38,8 @@ export class FakeMediaRecorder {
   static reset(): void {
     FakeMediaRecorder.instances = [];
     FakeMediaRecorder.failOn = null;
+    FakeMediaRecorder.supported = ['audio/webm'];
+    FakeMediaRecorder.reportedType = null;
   }
 }
 

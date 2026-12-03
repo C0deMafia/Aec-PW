@@ -14,8 +14,9 @@ const APP_CSS = ['base.css', 'app-shell.css', 'app-pages.css', 'app-card.css'].m
 
 function tokens(block: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi))
+  for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi)) {
     out[m[1] as string] = (m[2] as string).toLowerCase();
+  }
   return out;
 }
 

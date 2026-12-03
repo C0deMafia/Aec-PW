@@ -2,6 +2,13 @@
    forced-colors and print overrides (last, so they win over every rule before them). Loaded after
    app-pages.css. */
 
+/* Contents
+   1. Action Card document
+   2. Summary side card
+   3. Responsive        1100px, 899px and 479px breakpoints
+   4. Forced colors
+   5. Print */
+
 /* ---------------------------------------------------------------- Action Card document */
 
 .card-layout {

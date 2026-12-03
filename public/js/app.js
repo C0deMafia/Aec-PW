@@ -71,12 +71,13 @@ function createNavigation({ els, doc, win, store, status, sidebar }) {
  * Attachments, voice note and the composer that submits them.
  * @param {Core & { settings: Settings, sidebar: Sidebar, router: Router, config: () => AppConfig }} deps
  */
-function createIntake({ els, doc, store, status, settings, sidebar, router, config }) {
+function createIntake({ els, doc, win, store, status, settings, sidebar, router, config }) {
   const attachments = createAttachments({ els, status, doc, limits: () => config().limits });
-  const voice = createVoiceNote({ els, status, attachments });
+  const voice = createVoiceNote({ els, status, attachments, win });
   const composer = createComposer({
     els,
     doc,
+    win,
     status,
     settings,
     attachments,
@@ -128,10 +129,10 @@ async function loadConfig(status, apply) {
  */
 export function initWorkspace(doc = document, win = window) {
   const els = getElements(doc);
-  const core = { els, doc, win, store: createCardStore(openSessionStorage(win)), status: createStatus(els) };
+  const core = { els, doc, win, store: createCardStore(openSessionStorage(win)), status: createStatus(els, win) };
   /** @type {AppConfig} */
   let config = DEFAULT_CONFIG;
-  const settings = createSettings(els);
+  const settings = createSettings(els, doc);
   const sidebar = createSidebar(core);
   const { cardPage, router } = createNavigation({ ...core, sidebar });
   const intake = createIntake({ ...core, settings, sidebar, router, config: () => config });

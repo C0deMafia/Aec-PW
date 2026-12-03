@@ -17,6 +17,9 @@ const KILO = 1024;
 /** JPEG has no alpha channel: transparent PNGs are flattened onto this colour. */
 const JPEG_BACKGROUND = '#fff';
 
+/** MIME type parameters such as `;codecs=opus`. */
+const PARAMETERS = /;[\s\S]*$/;
+
 /** Browser spellings of the allowed types. */
 const ALIASES = Object.freeze({
   'image/jpg': 'image/jpeg',
@@ -34,11 +37,10 @@ const ALIASES = Object.freeze({
  * @returns {string | null}
  */
 export function normalizeMimeType(type, allowed) {
-  const base =
-    String(type ?? '')
-      .split(';')[0]
-      ?.trim()
-      .toLowerCase() ?? '';
+  const base = String(type ?? '')
+    .replace(PARAMETERS, '')
+    .trim()
+    .toLowerCase();
   const canonical = lookup(ALIASES, base) ?? base;
   return allowed.includes(canonical) ? canonical : null;
 }
@@ -65,8 +67,9 @@ export function formatBytes(bytes) {
 function fileProblem(file, mimeType, count, limits) {
   if (count >= limits.maxFiles) return `you can attach up to ${limits.maxFiles} files`;
   if (!mimeType) return 'unsupported type. Use JPEG, PNG, WEBP, PDF or audio';
-  if (file.size > limits.maxFileBytes)
+  if (file.size > limits.maxFileBytes) {
     return `${formatBytes(file.size)} is over the ${formatBytes(limits.maxFileBytes)} limit`;
+  }
   if (file.size === 0) return 'the file is empty';
   return '';
 }
@@ -139,10 +142,11 @@ export function scaledSize(width, height, maxEdge = DOWNSCALE.maxEdge) {
  * Draws `bitmap` at `size` onto a white canvas and encodes it as JPEG.
  * @param {ImageBitmap} bitmap
  * @param {{ width: number, height: number }} size
+ * @param {Document} doc Creates the canvas.
  * @returns {Promise<Blob | null>} null when the browser cannot draw on a canvas.
  */
-function encodeJpeg(bitmap, { width, height }) {
-  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+function encodeJpeg(bitmap, { width, height }, doc) {
+  const canvas = Object.assign(doc.createElement('canvas'), { width, height });
   const ctx = canvas.getContext('2d');
   if (!ctx) return Promise.resolve(null);
   ctx.fillStyle = JPEG_BACKGROUND;
@@ -155,14 +159,15 @@ function encodeJpeg(bitmap, { width, height }) {
  * Re-encodes large images as JPEG (long edge at most 1600 px).
  * Returns the original file when no change is needed or the browser cannot decode it.
  * @param {File} file
+ * @param {Document} doc Creates the canvas the image is redrawn on.
  * @returns {Promise<File>}
  */
-export async function downscaleImage(file) {
+export async function downscaleImage(file, doc) {
   if (!file.type.startsWith('image/') || typeof createImageBitmap !== 'function') return file;
   const bitmap = await createImageBitmap(file);
   try {
     if (!shouldDownscale(bitmap.width, bitmap.height, file.size)) return file;
-    const blob = await encodeJpeg(bitmap, scaledSize(bitmap.width, bitmap.height));
+    const blob = await encodeJpeg(bitmap, scaledSize(bitmap.width, bitmap.height), doc);
     return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }) : file;
   } finally {
     bitmap.close();

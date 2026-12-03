@@ -61,7 +61,7 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 │   └── types/cloudflare-node.d.ts
 ├── public/
 │   ├── index.html  app.html  _headers  favicon.svg  fonts/
-│   ├── css/  fonts.css base.css (shared tokens) landing.css app-shell.css app-pages.css app-card.css
+│   ├── css/  base.css (fonts + shared tokens) landing.css app-shell.css app-pages.css app-card.css
 │   └── js/
 │       ├── app.js               # initWorkspace(): workspace bootstrap only
 │       ├── landing.js           # initLanding(): landing bootstrap only

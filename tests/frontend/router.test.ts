@@ -39,8 +39,9 @@ describe('isInternalLink', () => {
 
   it('leaves modified, secondary, external and opted-out clicks to the browser', () => {
     const a = link({ href: '/app/cards', 'data-link': '' });
-    for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'])
+    for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) {
       expect(isInternalLink(click({ [mod]: true }), a, origin)).toBe(false);
+    }
     expect(isInternalLink(click({ button: 1 }), a, origin)).toBe(false);
     expect(isInternalLink(click(), null, origin)).toBe(false);
     expect(isInternalLink(click(), link({ href: '/app/cards' }), origin)).toBe(false);
@@ -120,6 +121,14 @@ describe('createRouter', () => {
     const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
     document.getElementById('ext')?.dispatchEvent(plain);
     expect(plain.defaultPrevented).toBe(false);
+    router.stop();
+  });
+
+  it('works without an announcer', () => {
+    const router = createRouter({ render: () => ({ heading }) });
+    router.start();
+    router.navigate('/app/samples');
+    expect(document.activeElement).toBe(heading);
     router.stop();
   });
 

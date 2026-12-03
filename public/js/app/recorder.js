@@ -13,6 +13,8 @@ const TYPES = Object.freeze([
   'audio/ogg',
 ]);
 const FALLBACK_TYPE = 'audio/webm';
+/** MIME type parameters such as `;codecs=opus`; the attached file keeps the bare type. */
+const PARAMETERS = /;[\s\S]*$/;
 /** MediaRecorder emits a chunk this often, so a crash loses at most this much audio. */
 const CHUNK_MS = 1000;
 /** How often `onTick` reports the elapsed time. */
@@ -24,9 +26,13 @@ const TICK_MS = 500;
  * @property {Promise<Blob>} done Resolves with the audio when recording ends (stop or time limit).
  */
 
-/** @returns {boolean} Whether the browser can record audio. */
-export const isRecordingSupported = () =>
-  typeof MediaRecorder === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
+/**
+ * Whether the browser can record audio.
+ * @param {Window} win
+ * @returns {boolean}
+ */
+export const isRecordingSupported = (win) =>
+  typeof MediaRecorder === 'function' && Boolean(win.navigator.mediaDevices?.getUserMedia);
 
 /**
  * First supported recording MIME type, or '' to let the browser choose.
@@ -43,8 +49,9 @@ export const pickMimeType = (Recorder = globalThis.MediaRecorder) =>
  */
 export function describeMicError(err) {
   const name = errorName(err);
-  if (name === 'NotAllowedError' || name === 'SecurityError')
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
     return 'Microphone access was blocked. Allow it in your browser settings, or type the situation instead.';
+  }
   if (name === 'NotFoundError') return 'No microphone was found. Connect one, or type the situation instead.';
   return 'Recording could not start. Please type the situation or upload an audio file.';
 }
@@ -68,7 +75,7 @@ function collectAudio(recorder, requestedType, onEnd) {
     };
     recorder.onstop = () => {
       onEnd();
-      const type = (recorder.mimeType || requestedType || FALLBACK_TYPE).split(';')[0] ?? FALLBACK_TYPE;
+      const type = (recorder.mimeType || requestedType || FALLBACK_TYPE).replace(PARAMETERS, '');
       resolve(new Blob(chunks, { type }));
     };
     recorder.onerror = (event) => {
@@ -100,16 +107,17 @@ function openRecorder(stream, onEnd) {
 
 /**
  * Starts recording; stops automatically after `maxMs`. Microphone permission errors reject.
+ * @param {Window} win Provides the microphone and owns the tick and time-limit timers.
  * @param {{ maxMs?: number, onTick?: (elapsedMs: number) => void }} [options]
  * @returns {Promise<Recording>}
  */
-export async function startRecording({ maxMs = MAX_RECORDING_MS, onTick } = {}) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+export async function startRecording(win, { maxMs = MAX_RECORDING_MS, onTick } = {}) {
+  const stream = await win.navigator.mediaDevices.getUserMedia({ audio: true });
   let ticker = 0;
   let limit = 0;
   const { recorder, done } = openRecorder(stream, () => {
-    clearInterval(ticker);
-    clearTimeout(limit);
+    win.clearInterval(ticker);
+    win.clearTimeout(limit);
     releaseMic(stream);
   });
   const stop = () => {
@@ -117,7 +125,7 @@ export async function startRecording({ maxMs = MAX_RECORDING_MS, onTick } = {}) 
     return done;
   };
   const startedAt = Date.now();
-  ticker = window.setInterval(() => onTick?.(Date.now() - startedAt), TICK_MS);
-  limit = window.setTimeout(stop, maxMs);
+  ticker = win.setInterval(() => onTick?.(Date.now() - startedAt), TICK_MS);
+  limit = win.setTimeout(stop, maxMs);
   return { stop, done };
 }

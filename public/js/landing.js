@@ -33,12 +33,13 @@ export function syncNav(nav, key) {
 /**
  * The tab showcase in `[data-tabs]`, if the page has one.
  * @param {Document} doc
+ * @param {Window} win
  * @param {boolean} reducedMotion
  * @param {(key: string | undefined) => void} onChange
  */
-function startTabs(doc, reducedMotion, onChange) {
+function startTabs(doc, win, reducedMotion, onChange) {
   const root = doc.querySelector('[data-tabs]');
-  return root instanceof HTMLElement ? initTabs(root, { reducedMotion, onChange }) : null;
+  return root instanceof HTMLElement ? initTabs(root, { reducedMotion, onChange, win }) : null;
 }
 
 /**
@@ -75,7 +76,7 @@ export function initLanding(doc = document, win = window, { mount = mountClouds 
   doc.documentElement.classList.add('js');
   const nav = doc.querySelector('[data-nav-root]');
   let condensed = false;
-  const tabs = startTabs(doc, reducedMotion, (key) => {
+  const tabs = startTabs(doc, win, reducedMotion, (key) => {
     if (condensed && nav) syncNav(nav, key);
   });
   const hero = startHero(doc, win, reducedMotion, (value) => {

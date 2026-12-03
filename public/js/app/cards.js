@@ -76,17 +76,17 @@ async function copySms({ status, win }, card) {
 
 /**
  * Downloads the card as a JSON file.
- * @param {Pick<CardPageDeps, 'status' | 'doc'>} deps
+ * @param {Pick<CardPageDeps, 'status' | 'doc' | 'win'>} deps
  * @param {ActionCard | null} card
  */
-function downloadJson({ status, doc }, card) {
+function downloadJson({ status, doc, win }, card) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(card, null, JSON_INDENT)], { type: 'application/json' }));
   const id = String(card?.meta?.requestId ?? 'lifebridge').replace(/[^\w-]/g, '');
   const link = elementFactory(doc)('a', { href: url, download: `action-card-${id}.json` });
   doc.body.append(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_URL_DELAY_MS);
+  win.setTimeout(() => URL.revokeObjectURL(url), REVOKE_URL_DELAY_MS);
   status.announce('Action Card downloaded as JSON.');
 }
 
@@ -121,8 +121,7 @@ function renderCard({ els, doc, win }, card) {
   els.cardDoc.replaceChildren(renderActionCard(card, doc, { level: PAGE_TITLE_LEVEL }));
   els.summarySlot.replaceChildren(renderSummaryCard(card, doc));
   els.summarySlot.hidden = false;
-  const speak = doc.getElementById(TOOL_IDS.speak);
-  if (speak) speak.hidden = !('speechSynthesis' in win);
+  doc.getElementById(TOOL_IDS.speak)?.toggleAttribute('hidden', !('speechSynthesis' in win));
   return { title: formatDomain(card.domain), heading: doc.getElementById(CARD_TITLE_ID) };
 }
 

@@ -153,6 +153,17 @@ describe('app.js', () => {
       expect(byId<HTMLTextAreaElement>('intake-text').value).toContain('Dam gates');
     });
 
+    it('ignores a sample button with an unknown id', async () => {
+      await boot(() => json(200, makeCard()));
+      history.replaceState(null, '', '/app/samples');
+      const stray = document.createElement('button');
+      stray.dataset.sample = 'nope';
+      document.body.append(stray);
+      stray.click();
+      expect(location.pathname).toBe('/app/samples');
+      expect(byId<HTMLTextAreaElement>('intake-text').value).toBe('');
+    });
+
     it('attaches a generated prescription image for the photo sample', async () => {
       vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
         new Proxy({}, { get: (_t, k) => (k === 'canvas' ? undefined : vi.fn()) }) as CanvasRenderingContext2D,
@@ -184,6 +195,8 @@ describe('app.js', () => {
       expect(byId('intake-text').getAttribute('aria-invalid')).toBe('true');
       expect(document.activeElement?.id).toBe('intake-text');
       expect(analyze).not.toHaveBeenCalled();
+      typeText('   ');
+      expect(byId('intake-error').hidden).toBe(false);
       typeText('help');
       expect(byId('intake-error').hidden).toBe(true);
       expect(byId('intake-text').getAttribute('aria-invalid')).toBe('false');
@@ -229,11 +242,29 @@ describe('app.js', () => {
       expect(JSON.parse(sessionStorage.getItem('lifebridge.cards.v1') ?? '[]')).toHaveLength(1);
     });
 
+    it('announces a card that has no summary', async () => {
+      await boot(() => json(200, { ...makeCard(), summary: undefined }));
+      await createCard();
+      expect(byId('status').textContent).toBe('Action Card ready. Severity Critical. ');
+    });
+
     it('continues without location when it is unavailable', async () => {
       const analyze = await boot(() => json(200, makeCard()));
       byId('location-btn').click();
       await createCard('flood');
       expect(analyze.mock.calls[0]?.[0]).not.toHaveProperty('location');
+    });
+
+    it('continues without location when the user denies it', async () => {
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: { getCurrentPosition: (_ok: PositionCallback, fail: PositionErrorCallback) => fail(null as never) },
+      });
+      const analyze = await boot(() => json(200, makeCard()));
+      byId('location-btn').click();
+      await createCard('flood');
+      expect(analyze.mock.calls[0]?.[0]).not.toHaveProperty('location');
+      expect(byId('status').textContent).toContain('Action Card ready');
     });
 
     it('shows progress, ignores a second submit while busy and keeps focus on the send button', async () => {
@@ -430,6 +461,18 @@ describe('app.js', () => {
       await vi.waitFor(() => expect(byId('file-list').textContent).toContain('voice-note-1.webm'));
       expect(btn.getAttribute('aria-pressed')).toBe('false');
       expect(track.stop).toHaveBeenCalled();
+    });
+
+    it('explains a recording that fails after it started', async () => {
+      installFakeMic();
+      await boot(() => json(200, makeCard()));
+      const btn = byId<HTMLButtonElement>('record-btn');
+      btn.click();
+      await vi.waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('true'));
+      FakeMediaRecorder.instances[0]?.onerror?.({ error: new Error('device lost') });
+      await vi.waitFor(() => expect(byId('error-text').textContent).toContain('Recording could not start'));
+      expect(btn.getAttribute('aria-pressed')).toBe('false');
+      expect(byId('file-list').childElementCount).toBe(0);
     });
 
     it('stops an active recording and includes it when submitting', async () => {

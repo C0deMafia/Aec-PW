@@ -10,6 +10,7 @@ import { queryAll } from '../dom.js';
  * @property {number} [interval] Milliseconds per tab.
  * @property {boolean} [reducedMotion] Never auto-advance.
  * @property {(key: string | undefined, index: number) => void} [onChange]
+ * @property {Window} [win] Owns the rotation timer.
  */
 
 /** Default time each tab stays selected. */
@@ -54,6 +55,7 @@ function targetIndex(key, current, count) {
 /**
  * @typedef {object} TabsState
  * @property {HTMLElement} root
+ * @property {Window} win
  * @property {HTMLElement[]} tabs
  * @property {(HTMLElement | null)[]} panels
  * @property {HTMLElement[]} scenes Backdrops keyed by `data-scene-key`.
@@ -84,8 +86,8 @@ function bankElapsed(state) {
  * @param {TabsState} state
  */
 function arm(state) {
-  const { root, toggle, playing, holds } = state;
-  clearTimeout(state.timer);
+  const { root, toggle, playing, holds, win } = state;
+  win.clearTimeout(state.timer);
   root.classList.toggle('is-playing', playing);
   root.classList.toggle('is-held', playing && holds.size > 0);
   if (toggle) {
@@ -95,7 +97,7 @@ function arm(state) {
   }
   if (!running(state)) return;
   state.startedAt = Date.now();
-  state.timer = window.setTimeout(() => select(state, state.index + 1), state.remaining);
+  state.timer = win.setTimeout(() => select(state, state.index + 1), state.remaining);
 }
 
 /**
@@ -204,12 +206,13 @@ function bindTabs(state, signal) {
  * Initial state of the tablist in `root`.
  * @param {HTMLElement} root
  * @param {HTMLElement[]} tabs
- * @param {Required<Pick<TabsOptions, 'interval' | 'reducedMotion'>> & Pick<TabsOptions, 'onChange'>} options
+ * @param {Required<Pick<TabsOptions, 'interval' | 'reducedMotion' | 'win'>> & Pick<TabsOptions, 'onChange'>} options
  * @returns {TabsState}
  */
-function createState(root, tabs, { interval, reducedMotion, onChange }) {
+function createState(root, tabs, { interval, reducedMotion, onChange, win }) {
   return {
     root,
+    win,
     tabs,
     panels: tabs.map((tab) => root.ownerDocument.getElementById(tab.getAttribute('aria-controls') ?? '')),
     scenes: queryAll(root, '[data-scene-key]'),
@@ -233,10 +236,10 @@ function createState(root, tabs, { interval, reducedMotion, onChange }) {
  * @param {HTMLElement} root Element containing `[role="tab"]` buttons and an optional `[data-autoplay-toggle]`.
  * @param {TabsOptions} [options]
  */
-export function initTabs(root, { interval = DEFAULT_INTERVAL, reducedMotion = false, onChange } = {}) {
+export function initTabs(root, { interval = DEFAULT_INTERVAL, reducedMotion = false, onChange, win = window } = {}) {
   const tabs = queryAll(root, '[role="tab"]');
   if (tabs.length === 0) return null;
-  const state = createState(root, tabs, { interval, reducedMotion, onChange });
+  const state = createState(root, tabs, { interval, reducedMotion, onChange, win });
   const listeners = new AbortController();
   root.style.setProperty('--tab-interval', `${interval}ms`);
   bindTabs(state, listeners.signal);
@@ -266,7 +269,7 @@ export function initTabs(root, { interval = DEFAULT_INTERVAL, reducedMotion = fa
     },
     /** Stops the timer and removes every listener. */
     destroy() {
-      clearTimeout(state.timer);
+      win.clearTimeout(state.timer);
       listeners.abort();
     },
   };

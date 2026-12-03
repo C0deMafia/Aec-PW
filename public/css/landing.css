@@ -1,5 +1,17 @@
 /* LifeBridge landing page. Light, airy sky theme; no inline styles (strict CSP). */
 
+/* Contents
+   1. Tokens & element base
+   2. Buttons
+   3. Shell + hero slot   scroll-linked collapse, fallback hill
+   4. Top bar
+   5. Hero content
+   6. Glass               hero preview board, stats rail and chat bubbles
+   7. Features            tab showcase (tabs, progress, panels, scenes), reveal on scroll
+   8. Footer
+   9. Motion
+   10. Responsive */
+
 :root {
   --page: #efefef;
   --shell: #ffffff;

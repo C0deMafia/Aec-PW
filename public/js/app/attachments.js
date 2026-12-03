@@ -27,11 +27,12 @@ function fileKind(mimeType) {
  * Images are downscaled first; a file the browser cannot decode is sent as it is.
  * @param {File} file
  * @param {readonly string[]} allowed
+ * @param {Document} doc
  * @returns {Promise<File>}
  */
-const prepare = (file, allowed) =>
+const prepare = (file, allowed, doc) =>
   normalizeMimeType(file.type, allowed)?.startsWith('image/')
-    ? downscaleImage(file).catch(() => file)
+    ? downscaleImage(file, doc).catch(() => file)
     : Promise.resolve(file);
 
 /**
@@ -82,9 +83,10 @@ const encodeAll = (files) =>
  * @param {ArrayLike<File>} fileList
  * @param {number} attached
  * @param {Limits} limits
+ * @param {Document} doc
  */
-async function checkFiles(fileList, attached, limits) {
-  const prepared = await Promise.all(Array.from(fileList, (file) => prepare(file, limits.allowedMimeTypes)));
+async function checkFiles(fileList, attached, limits, doc) {
+  const prepared = await Promise.all(Array.from(fileList, (file) => prepare(file, limits.allowedMimeTypes, doc)));
   return validateFiles(prepared, attached, limits);
 }
 
@@ -113,11 +115,13 @@ function renderChips(deps, state) {
 function removeFile(deps, state, id) {
   const { files } = state;
   const index = files.findIndex((attachment) => attachment.id === id);
-  const [removed] = files.splice(index, 1);
+  const removed = files[index];
+  if (!removed) return; // a chip left over from a file already dropped by removeByName()
+  files.splice(index, 1);
   renderChips(deps, state);
   const buttons = deps.els.fileList.querySelectorAll('button');
   (buttons[Math.min(index, files.length - 1)] ?? deps.els.attachBtn).focus();
-  if (removed) deps.status.announce(`Removed ${removed.file.name}.`);
+  deps.status.announce(`Removed ${removed.file.name}.`);
 }
 
 /**
@@ -132,12 +136,13 @@ async function addFiles(deps, state, fileList) {
   status.showError('');
   status.setFieldError('');
   const current = deps.limits();
-  const { accepted, errors } = await checkFiles(fileList, state.files.length, current);
+  const { accepted, errors } = await checkFiles(fileList, state.files.length, current, deps.doc);
   for (const item of accepted) state.files.push({ id: state.nextId++, ...item });
   renderChips(deps, state);
   if (errors.length) status.showError(errors.join(' '));
-  if (accepted.length)
+  if (accepted.length) {
     status.announce(`${accepted.length} file(s) attached. ${state.files.length} of ${current.maxFiles} used.`);
+  }
 }
 
 /**

@@ -32,13 +32,14 @@ function languageOption(language) {
  * Shows `country`'s numbers in the SOS chip, the emergency page heading and its call cards.
  * @param {Elements} els
  * @param {Country} country
+ * @param {Document} doc
  */
-function showCountry(els, country) {
+function showCountry(els, country, doc) {
   els.sosLink.href = `tel:${country.emergency}`;
   els.sosNumber.textContent = country.emergency;
   els.sosCountry.textContent = ` (call, ${country.name})`;
   els.countryName.textContent = `${country.name}, emergency number ${country.emergency}`;
-  els.callSlot.replaceChildren(renderCallGrid(directoryFor(country)));
+  els.callSlot.replaceChildren(renderCallGrid(directoryFor(country), doc));
 }
 
 /**
@@ -78,8 +79,9 @@ function bindSelects(els, setCountry, signal) {
   const setLanguage = (code) => {
     for (const select of els.languageSelects) select.value = code;
   };
-  for (const select of els.countrySelects)
+  for (const select of els.countrySelects) {
     select.addEventListener('change', () => setCountry(select.value), { signal });
+  }
   for (const select of els.languageSelects) {
     select.addEventListener('change', () => setLanguage(select.value), { signal });
   }
@@ -88,8 +90,9 @@ function bindSelects(els, setCountry, signal) {
 /**
  * The output language and country controller.
  * @param {Elements} els
+ * @param {Document} doc Owns the emergency page call cards.
  */
-export function createSettings(els) {
+export function createSettings(els, doc) {
   /** @type {readonly Country[]} */
   let countries = [FALLBACK_COUNTRY];
 
@@ -103,7 +106,7 @@ export function createSettings(els) {
    */
   function setCountry(code) {
     for (const select of els.countrySelects) select.value = code;
-    showCountry(els, selectedCountry());
+    showCountry(els, selectedCountry(), doc);
   }
 
   /**

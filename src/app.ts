@@ -2,6 +2,7 @@ import compression from 'compression';
 import express, { type Express } from 'express';
 import { fileURLToPath } from 'node:url';
 import type { ActionCard } from './domain/schema.js';
+import { AppError, httpStatusOf } from './errors.js';
 import type { Logger } from './logger.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
@@ -79,7 +80,7 @@ export function createApp(deps: AppDeps): Express {
     app.get('/app/{*page}', (_req, res, next) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile('app.html', { root: publicDir }, (err) => {
-        if (err) next(err);
+        if (err) next(httpStatusOf(err) === 404 ? new AppError('NOT_FOUND') : err);
       });
     });
     app.use(

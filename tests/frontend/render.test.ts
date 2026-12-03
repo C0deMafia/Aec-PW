@@ -4,6 +4,9 @@ import { listCountries } from '../../src/domain/contacts.js';
 import { renderActionCard, renderEmergencyFallback } from '../../public/js/render/card.js';
 import { directoryFor, generalContact } from '../../public/js/render/directory.js';
 import {
+  checkBadge,
+  factBadge,
+  flagLabel,
   formatActor,
   formatDomain,
   formatTimeframe,
@@ -36,6 +39,9 @@ describe('label helpers', () => {
     expect(formatActor('__proto__')).toBe('Anyone');
     expect(formatDomain('road_accident')).toBe('Road accident');
     expect(formatDomain('nope')).toBe('General situation');
+    expect(flagLabel('bogus')).toBe('Adjusted by safety check');
+    expect(factBadge('bogus')).toEqual(factBadge('unverified'));
+    expect(checkBadge('bogus')).toEqual(checkBadge('warn'));
   });
 
   it('only accepts absolute http(s) URLs', () => {
@@ -214,6 +220,51 @@ describe('renderActionCard', () => {
   });
 });
 
+describe('renderActionCard with sparse or unusual input', () => {
+  type Card = ReturnType<typeof makeCard>;
+
+  it('omits the source, steps and live source list when they are empty, and the provenance without meta', () => {
+    const root = renderActionCard({
+      ...makeCard({ sourceText: '', actions: [], liveCheck: { status: 'inconclusive', note: 'n', sources: [] } }),
+      meta: undefined,
+    } as unknown as Card);
+    expect(root.textContent).not.toContain('What Gemini read');
+    expect(root.textContent).not.toContain('What to do now');
+    const live = sectionByTitle(root, 'Live web check');
+    expect(live.textContent).toContain('Inconclusive');
+    expect(live.querySelector('a')).toBeNull();
+    expect(root.querySelector('.card-meta')?.textContent).toBe('Fresh result');
+    expect(root.lang).toBe('en');
+  });
+
+  it('names unlabelled links after their host or Google Maps', () => {
+    const root = renderActionCard(
+      makeCard({
+        mapsLinks: [{ label: '', url: 'https://maps.example.com/search' }],
+        liveCheck: { status: 'corroborated', note: 'n', sources: [{ title: '', url: 'https://news.example.com/a' }] },
+      }),
+    );
+    expect(sectionByTitle(root, 'Nearby services').querySelector('a')?.textContent).toContain('Open in Google Maps');
+    expect(sectionByTitle(root, 'Live web check').querySelector('a')?.textContent).toContain('news.example.com');
+  });
+
+  it('labels the source without a detected language and marks cached results', () => {
+    const base = makeCard();
+    const root = renderActionCard(makeCard({ detectedLanguage: '', meta: { ...base.meta, cached: true } }));
+    const summaries = Array.from(root.querySelectorAll('details summary'), (summary) => summary.textContent);
+    expect(summaries).toContain('What Gemini read from your input');
+    expect(root.querySelector('.card-meta')?.textContent).toContain('Cached result');
+  });
+
+  it('clamps the title level to h1..h6', () => {
+    const titleTag = (level: number) =>
+      renderActionCard(makeCard(), document, { level }).querySelector('#card-title')?.tagName;
+    expect(titleTag(0)).toBe('H1');
+    expect(titleTag(9)).toBe('H6');
+    expect(titleTag(Number.NaN)).toBe('H6');
+  });
+});
+
 describe('buildPlainText', () => {
   it('produces a read-aloud script with severity, steps and spelled-out numbers', () => {
     const text = buildPlainText(makeCard());
@@ -296,8 +347,9 @@ describe('renderSummaryCard', () => {
       'Emergency (all services)',
       'Ambulance',
     ]);
-    for (const id of ['copy-btn', 'download-btn', 'speak-btn', 'print-btn'])
+    for (const id of ['copy-btn', 'download-btn', 'speak-btn', 'print-btn']) {
       expect(el.querySelector(`#${id}`)?.tagName).toBe('BUTTON');
+    }
     expect(el.querySelector('#speak-btn')?.getAttribute('aria-pressed')).toBe('false');
     expect(el.textContent).toContain('Detected language: Hindi + English');
     expect(el.textContent).toContain('Corroborated by live web sources');

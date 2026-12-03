@@ -37,7 +37,7 @@ export function audioExtension(mimeType) {
 }
 
 /**
- * @typedef {{ els: Pick<Elements, 'recordBtn' | 'recordLabel' | 'recordTimer'>, status: Status, attachments: Attachments }} VoiceDeps
+ * @typedef {{ els: Pick<Elements, 'recordBtn' | 'recordLabel' | 'recordTimer'>, status: Status, attachments: Attachments, win: Window }} VoiceDeps
  * @typedef {{ stop: () => Promise<Blob>, attached: Promise<void> }} Recording
  * @typedef {{ starting: boolean, recording: Recording | null }} VoiceState `starting` is true while the permission prompt is open.
  */
@@ -91,7 +91,7 @@ async function start(deps, ui, state) {
   state.starting = true;
   deps.status.showError('');
   try {
-    const { stop, done } = await startRecording({ onTick: ui.showElapsed });
+    const { stop, done } = await startRecording(deps.win, { onTick: ui.showElapsed });
     ui.setActive(true);
     deps.status.announce('Recording started. Press Record voice note again to stop.');
     state.recording = { stop, attached: attachWhenDone(deps, ui, state, done) };
@@ -107,7 +107,7 @@ async function start(deps, ui, state) {
  * @param {VoiceDeps} deps
  */
 export function createVoiceNote(deps) {
-  const { els } = deps;
+  const { els, win } = deps;
   const ui = createRecordUi(els);
   /** @type {VoiceState} */
   const state = { starting: false, recording: null };
@@ -131,7 +131,7 @@ export function createVoiceNote(deps) {
      * @param {AbortSignal} signal Removes every listener when aborted.
      */
     bind(signal) {
-      if (!isRecordingSupported()) {
+      if (!isRecordingSupported(win)) {
         els.recordBtn.disabled = true;
         els.recordLabel.textContent = 'Voice recording not supported in this browser';
       }

@@ -42,12 +42,13 @@ const roundCoordinate = (value) => Math.round(value * LOCATION_PRECISION) / LOCA
 
 /**
  * Opt-in location. Resolves undefined when unavailable or denied.
+ * @param {Navigator} nav
  * @returns {Promise<{ lat: number, lng: number } | undefined>}
  */
-const getLocation = () =>
+const getLocation = ({ geolocation }) =>
   new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(undefined);
-    navigator.geolocation.getCurrentPosition(
+    if (!geolocation) return resolve(undefined);
+    geolocation.getCurrentPosition(
       ({ coords }) => resolve({ lat: roundCoordinate(coords.latitude), lng: roundCoordinate(coords.longitude) }),
       () => resolve(undefined),
       GEOLOCATION_OPTIONS,
@@ -59,7 +60,7 @@ const isPressed = (button) => button.getAttribute('aria-pressed') === 'true';
 
 /**
  * @typedef {{
- *   els: Elements, doc: Document, status: Status, settings: Settings, attachments: Attachments, voice: VoiceNote,
+ *   els: Elements, doc: Document, win: Window, status: Status, settings: Settings, attachments: Attachments, voice: VoiceNote,
  *   config: () => AppConfig, showComposer: () => void, onCreated: (card: ActionCard) => void,
  * }} ComposerDeps
  * @typedef {ReturnType<typeof createComposerView>} ComposerView
@@ -67,9 +68,9 @@ const isPressed = (button) => button.getAttribute('aria-pressed') === 'true';
 
 /**
  * Character counter, busy state and progress steps of the composer.
- * @param {Pick<ComposerDeps, 'els' | 'doc' | 'config'>} deps
+ * @param {Pick<ComposerDeps, 'els' | 'doc' | 'win' | 'config'>} deps
  */
-function createComposerView({ els, doc, config }) {
+function createComposerView({ els, doc, win, config }) {
   let busy = false;
   let stepTimer = 0;
   const updateCounter = () => {
@@ -89,7 +90,7 @@ function createComposerView({ els, doc, config }) {
     /** Shows "structuring" now and "verifying" once the server usually gets there. */
     startStructuring() {
       showStep(STEP.structuring);
-      stepTimer = window.setTimeout(() => showStep(STEP.verifying), VERIFY_STEP_DELAY_MS);
+      stepTimer = win.setTimeout(() => showStep(STEP.verifying), VERIFY_STEP_DELAY_MS);
     },
     /**
      * aria-disabled (not `disabled`) keeps focus on the button while busy; `busy` blocks re-submits.
@@ -101,7 +102,7 @@ function createComposerView({ els, doc, config }) {
       els.submitLabel.textContent = value ? 'Creating Action Card…' : 'Create Action Card';
       els.region.setAttribute('aria-busy', String(value));
       els.suggestions.hidden = value;
-      clearTimeout(stepTimer);
+      win.clearTimeout(stepTimer);
     },
   };
 }
@@ -146,7 +147,7 @@ function useSample(deps, view, id) {
  * @param {ComposerDeps} deps
  * @returns {Promise<AnalyzeRequest>}
  */
-async function buildRequest({ els, status, settings, attachments }) {
+async function buildRequest({ els, win, status, settings, attachments }) {
   /** @type {AnalyzeRequest} */
   const body = {
     files: await attachments.encode(),
@@ -157,7 +158,7 @@ async function buildRequest({ els, status, settings, attachments }) {
   const text = els.text.value.trim();
   if (text) body.text = text;
   if (!isPressed(els.locationBtn)) return body;
-  const location = await getLocation();
+  const location = await getLocation(win.navigator);
   if (location) body.location = location;
   else status.announce('Location unavailable. Continuing without nearby services.');
   return body;

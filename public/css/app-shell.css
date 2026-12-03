@@ -3,7 +3,14 @@
    Instrument Serif headlines, near-black ink, soft shadows and warm gradient blobs. No inline styles
    (strict CSP). Severity colours are always paired with an icon and text. tests/frontend/contrast.test.ts
    checks the text and UI token pairs below (with the shared ones in base.css) against WCAG AA.
-   Load order: fonts.css, base.css, app-shell.css, app-pages.css, app-card.css. */
+   Load order: base.css, app-shell.css, app-pages.css, app-card.css. */
+
+/* Contents
+   1. Tokens       workspace colours, radii, shadows and decorative washes (:root)
+   2. Base         element defaults, focus ring, display headings, icons, .btn
+   3. Buttons & chips
+   4. Shell        app shell, drawer backdrop, sidebar (brand, search, nav, recent cards, session)
+   5. Main panel   warm blobs, dotted corners, top bar, breadcrumb, page footer */
 
 :root {
   --mono: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
