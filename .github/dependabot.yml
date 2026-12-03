@@ -1,15 +1,20 @@
+# Version-update pull requests are disabled (limit 0) so the repository keeps a
+# single `main` branch during judging. Dependabot security alerts and security
+# updates (repository settings) still apply, and `npm audit` runs in CI.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
