@@ -8,7 +8,7 @@ import { directoryFor } from '../render/directory.js';
 import { FALLBACK_COUNTRY } from './config.js';
 
 /**
- * @typedef {import('../types.js').AppConfig} AppConfig
+ * @typedef {import('../types.js').PublicConfig} AppConfig
  * @typedef {import('../types.js').Country} Country
  * @typedef {import('../types.js').Language} Language
  * @typedef {import('./elements.js').Elements} Elements
@@ -64,8 +64,12 @@ function fillCountries(els, countries) {
  * @param {readonly Language[]} languages
  */
 function fillLanguages(els, languages) {
-  if (!languages.length) return;
-  for (const select of els.languageSelects) select.replaceChildren(...languages.map(languageOption));
+  if (!languages.length) {
+    return;
+  }
+  for (const select of els.languageSelects) {
+    select.replaceChildren(...languages.map(languageOption));
+  }
 }
 
 /**
@@ -77,7 +81,9 @@ function fillLanguages(els, languages) {
 function bindSelects(els, setCountry, signal) {
   /** @param {string} code Selects `code` in every language select. */
   const setLanguage = (code) => {
-    for (const select of els.languageSelects) select.value = code;
+    for (const select of els.languageSelects) {
+      select.value = code;
+    }
   };
   for (const select of els.countrySelects) {
     select.addEventListener('change', () => setCountry(select.value), { signal });
@@ -105,7 +111,9 @@ export function createSettings(els, doc) {
    * @param {string} code
    */
   function setCountry(code) {
-    for (const select of els.countrySelects) select.value = code;
+    for (const select of els.countrySelects) {
+      select.value = code;
+    }
     showCountry(els, selectedCountry(), doc);
   }
 

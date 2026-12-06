@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  checkEdgeLimits,
+  checkEdgeLimits as checkEdgeLimitsWithLogger,
   isLimitedRequest,
   rateLimitedResponse,
   RETRY_AFTER_SECONDS,
   type RateLimitBinding,
 } from '../../src/edgeRateLimit.js';
+import { silentLogger } from '../../src/logger.js';
+
+const checkEdgeLimits = (request: Request, limiters: Parameters<typeof checkEdgeLimitsWithLogger>[1]) =>
+  checkEdgeLimitsWithLogger(request, limiters, silentLogger);
 
 const analyze = (ip = '203.0.113.7', extra: Record<string, string> = {}) =>
   new Request('https://lifebridge.example/api/analyze', {
@@ -20,11 +24,11 @@ function fakeLimiter(limit: number): RateLimitBinding & { keys: string[] } {
   const keys: string[] = [];
   return {
     keys,
-    async limit({ key }) {
+    limit({ key }) {
       keys.push(key);
       const n = (counts.get(key) ?? 0) + 1;
       counts.set(key, n);
-      return { success: n <= limit };
+      return Promise.resolve({ success: n <= limit });
     },
   };
 }

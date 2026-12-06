@@ -1,9 +1,29 @@
 import type { Express } from 'express';
+import { expect } from 'vitest';
 import { createApp, type AppDeps } from '../../src/app.js';
 import type { AllowedMimeType, LiveCheckResult, ModelOutput } from '../../src/domain/schema.js';
 import { silentLogger } from '../../src/logger.js';
 import { ModelOutputError, type GeminiAnalyzer } from '../../src/services/gemini.js';
 import type { GeminiPart } from '../../src/services/prompt.js';
+
+/** Reads a Supertest JSON response using the expected test shape. */
+export const bodyOf = <T>(res: { body: unknown; shape?: T }): T => res.body as T;
+
+/** Typed API error envelope used by integration assertions. */
+export interface ErrorEnvelope {
+  error: { code: string; message: string; requestId: string; details?: string[] };
+}
+
+/** Checks the shared error envelope and returns its typed body for further assertions. */
+export function expectErrorEnvelope(res: { body: unknown }, code: string): ErrorEnvelope {
+  const body = bodyOf<ErrorEnvelope>(res);
+  expect(body.error.code).toBe(code);
+  expect(body.error.message).toEqual(expect.any(String));
+  expect(body.error.requestId).toEqual(expect.any(String));
+  return body;
+}
+
+export { must } from './must.js';
 
 /* ------------------------------------------------------------------ */
 /* Model output                                                        */
@@ -68,7 +88,13 @@ const waitForAbort = (signal: AbortSignal): Promise<never> =>
       reject(signal.reason as Error);
       return;
     }
-    signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+    signal.addEventListener(
+      'abort',
+      () => {
+        reject(signal.reason as Error);
+      },
+      { once: true },
+    );
   });
 
 /** Fake {@link GeminiAnalyzer} whose behaviour is fully scripted by the test. */
@@ -86,29 +112,48 @@ export function fakeAnalyzer(
     model: FAKE_MODEL,
     structureCalls,
     liveCheckCalls,
-    async structure(parts, signal) {
+    structure(parts, signal) {
       structureCalls.push({ parts, signal });
-      switch (behaviour.kind) {
-        case 'returns':
-          return behaviour.output ?? validModelOutput();
-        case 'modelOutputError':
-          throw new ModelOutputError('Model response was not valid JSON');
-        case 'invalidThenValid':
-          return structureCalls.length === 1 ? { nope: true } : (behaviour.output ?? validModelOutput());
-        case 'alwaysInvalid':
-          return { severity: 'apocalyptic' };
-        case 'hangs':
-          return waitForAbort(signal);
-        case 'genericError':
-          throw new Error(behaviour.message ?? 'network down');
-      }
+      return fakeStructure(behaviour, structureCalls.length, signal);
     },
-    async liveCheck(claims, countryName) {
+    liveCheck(claims, countryName) {
       liveCheckCalls.push({ claims, countryName });
-      if (live.kind === 'throws') throw new Error('search unavailable');
-      return live.result;
+      if (live.kind === 'throws') {
+        return Promise.reject(new Error('search unavailable'));
+      }
+      return Promise.resolve(live.result);
     },
   };
+}
+
+const outputOf = (behaviour: { output?: unknown }): unknown => behaviour.output ?? validModelOutput();
+
+function fakeStructure(behaviour: FakeBehaviour, callNumber: number, signal: AbortSignal): Promise<unknown> {
+  switch (behaviour.kind) {
+    case 'returns':
+      return Promise.resolve(outputOf(behaviour));
+    case 'invalidThenValid':
+      return Promise.resolve(callNumber === 1 ? { nope: true } : outputOf(behaviour));
+    case 'hangs':
+      return waitForAbort(signal);
+    case 'modelOutputError':
+    case 'alwaysInvalid':
+    case 'genericError':
+      return failingStructure(behaviour);
+  }
+}
+
+function failingStructure(
+  behaviour: Extract<FakeBehaviour, { kind: 'modelOutputError' | 'alwaysInvalid' | 'genericError' }>,
+): Promise<unknown> {
+  switch (behaviour.kind) {
+    case 'modelOutputError':
+      return Promise.reject(new ModelOutputError('Model response was not valid JSON'));
+    case 'alwaysInvalid':
+      return Promise.resolve({ severity: 'apocalyptic' });
+    case 'genericError':
+      return Promise.reject(new Error(behaviour.message ?? 'network down'));
+  }
 }
 
 /* ------------------------------------------------------------------ */

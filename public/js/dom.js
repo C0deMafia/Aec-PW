@@ -21,7 +21,9 @@
  */
 export function byId(id, type, doc = document) {
   const element = doc.getElementById(id);
-  if (!(element instanceof type)) throw new Error(`#${id} is missing or is not a ${type.name}`);
+  if (!(element instanceof type)) {
+    throw new Error(`#${id} is missing or is not a ${type.name}`);
+  }
   return element;
 }
 
@@ -57,12 +59,22 @@ export function elementFactory(doc = document) {
   return (tag, props = {}, ...children) => {
     const node = doc.createElement(tag);
     for (const [key, value] of Object.entries(props)) {
-      if (value === undefined) continue;
-      if (key === 'class') node.className = value;
-      else if (key === 'text') node.textContent = value;
-      else node.setAttribute(key, value);
+      if (value === undefined) {
+        continue;
+      }
+      if (key === 'class') {
+        node.className = value;
+      } else if (key === 'text') {
+        node.textContent = value;
+      } else {
+        node.setAttribute(key, value);
+      }
     }
-    for (const child of children) if (child) node.append(child);
+    for (const child of children) {
+      if (child) {
+        node.append(child);
+      }
+    }
     return node;
   };
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cacheControlFor, isWorkspacePath } from '../../src/staticSite.js';
-import { createTestApp } from '../helpers/fixtures.js';
+import { bodyOf, createTestApp, type ErrorEnvelope } from '../helpers/fixtures.js';
 
 describe('cacheControlFor', () => {
   it.each([
@@ -66,10 +66,10 @@ describe('static website', () => {
     const app = createTestApp({ publicDir: site });
     const api = await request(app).get('/api/nope').set('Accept', 'text/html');
     expect(api.status).toBe(404);
-    expect(api.body.error.code).toBe('NOT_FOUND');
+    expect(bodyOf<ErrorEnvelope>(api).error.code).toBe('NOT_FOUND');
     const json = await request(app).get('/nope').set('Accept', 'application/json');
     expect(json.status).toBe(404);
-    expect(json.body.error.code).toBe('NOT_FOUND');
+    expect(bodyOf<ErrorEnvelope>(json).error.code).toBe('NOT_FOUND');
   });
 
   it('falls back to the JSON 404 when the site has no 404 page', async () => {
@@ -77,6 +77,6 @@ describe('static website', () => {
       .get('/nope')
       .set('Accept', 'text/html');
     expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe('NOT_FOUND');
+    expect(bodyOf<ErrorEnvelope>(res).error.code).toBe('NOT_FOUND');
   });
 });

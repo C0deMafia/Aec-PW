@@ -81,7 +81,7 @@ describe('buildSmsText', () => {
     expect(sms).toBe(`[LifeBridge ${tag}] s`);
   });
 
-  it(`never exceeds ${SMS_MAX_CHARS} characters`, () => {
+  it(`never exceeds ${String(SMS_MAX_CHARS)} characters`, () => {
     const sms = buildSmsText({
       severity: 'high',
       summary: 'x'.repeat(1000),
@@ -150,8 +150,7 @@ describe('buildActionCard', () => {
     expect(card.facts[0]?.label).toHaveLength(80);
     expect(card.facts[0]?.value).toHaveLength(OUTPUT_LIMITS.fieldChars);
     expect(card.facts[0]?.evidence).toHaveLength(200);
-    // 8 model actions plus room for one server-added escalation action.
-    expect(card.actions).toHaveLength(OUTPUT_LIMITS.actions + 1);
+    expect(card.actions).toHaveLength(OUTPUT_LIMITS.actions);
     expect(card.actions[0]?.instruction).toHaveLength(OUTPUT_LIMITS.fieldChars);
     expect(card.actions[0]?.rationale).toHaveLength(OUTPUT_LIMITS.fieldChars);
     expect(card.redFlags).toHaveLength(OUTPUT_LIMITS.redFlags);
@@ -164,7 +163,7 @@ describe('buildActionCard', () => {
     const output = validModelOutput({
       severity: 'critical',
       actions: Array.from({ length: OUTPUT_LIMITS.actions }, (_, i) => ({
-        instruction: `Step ${i}`,
+        instruction: `Step ${String(i)}`,
         actor: 'bystander' as const,
         timeframe: 'immediately' as const,
         rationale: 'r',

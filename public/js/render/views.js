@@ -33,8 +33,12 @@ const cardHref = (id) => `/app/cards/${encodeURIComponent(id)}`;
  */
 export function relativeTime(then, now) {
   const minutes = Math.floor(Math.max(0, now - then) / MINUTE_MS);
-  if (minutes < 1) return 'just now';
-  if (minutes < MINUTES_PER_HOUR) return `${minutes} min ago`;
+  if (minutes < 1) {
+    return 'just now';
+  }
+  if (minutes < MINUTES_PER_HOUR) {
+    return `${minutes} min ago`;
+  }
   const hours = Math.floor(minutes / MINUTES_PER_HOUR);
   return hours < HOURS_PER_DAY ? `${hours} h ago` : `${Math.floor(hours / HOURS_PER_DAY)} d ago`;
 }
@@ -119,7 +123,9 @@ function cardRow({ e, i, sevIcon }, { id, createdAt, card }, now) {
  */
 export function renderCardList(entries, now, doc = document) {
   const b = builders(doc);
-  if (!entries.length) return emptyCardList(b);
+  if (!entries.length) {
+    return emptyCardList(b);
+  }
   return b.e('ul', { class: 'card-list' }, ...entries.map((entry) => cardRow(b, entry, now)));
 }
 
@@ -188,11 +194,21 @@ export function renderBreadcrumb(crumbs, doc = document) {
  */
 export function renderProgress(active, doc = document) {
   const { e, i } = builders(doc);
+  /** @param {number} index */
+  const stateAt = (index) => {
+    if (index < active) {
+      return 'done';
+    }
+    if (index === active) {
+      return 'active';
+    }
+    return 'pending';
+  };
   return e(
     'ol',
     { class: 'progress', 'aria-label': 'Progress' },
     ...PROGRESS_STEPS.map((label, n) => {
-      const state = n < active ? 'done' : n === active ? 'active' : 'pending';
+      const state = stateAt(n);
       return e(
         'li',
         { class: `step step-${state}`, 'aria-current': n === active ? 'step' : undefined },

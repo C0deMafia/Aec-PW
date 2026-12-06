@@ -59,7 +59,9 @@ function makeCanvas(context: FakeGl | Error | null, width = 800, height = 400) {
   Object.defineProperty(canvas, 'clientWidth', { value: width, configurable: true });
   Object.defineProperty(canvas, 'clientHeight', { value: height, configurable: true });
   const getContext = vi.fn(() => {
-    if (context instanceof Error) throw context;
+    if (context instanceof Error) {
+      throw context;
+    }
     return context;
   });
   Object.defineProperty(canvas, 'getContext', { value: getContext });
@@ -112,7 +114,9 @@ function fakeEnvironment(devicePixelRatio = 2) {
       now += ms;
       const due = [...frames.values()];
       frames.clear();
-      due.forEach((fn) => fn(now));
+      due.forEach((fn) => {
+        fn(now);
+      });
     },
     /** Fires the IntersectionObserver with one entry per flag. */
     intersect(...visible: boolean[]) {
@@ -316,7 +320,9 @@ describe('mountClouds: fallback without WebGL', () => {
     expect(canvas.classList.contains('is-live')).toBe(false);
     expect(env.win.requestAnimationFrame).not.toHaveBeenCalled();
     expect(env.resizers).toHaveLength(0);
-    expect(() => destroy()).not.toThrow();
+    expect(() => {
+      destroy();
+    }).not.toThrow();
   });
 
   it('deletes a shader that failed to compile', () => {

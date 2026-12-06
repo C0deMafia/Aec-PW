@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import { must } from '../helpers/must.js';
 import { listCountries } from '../../src/domain/contacts.js';
 import { renderActionCard, renderEmergencyFallback } from '../../public/js/render/card.js';
 import { directoryFor, generalContact } from '../../public/js/render/directory.js';
@@ -28,9 +29,11 @@ it('marks the English disclaimer inside a Hindi card with its own language', () 
 });
 
 function sectionByTitle(root: HTMLElement, title: string): HTMLElement {
-  const heading = Array.from(root.querySelectorAll('h4')).find((h) => h.textContent?.startsWith(title));
-  if (!heading) throw new Error(`Section "${title}" not rendered`);
-  return heading.parentElement as HTMLElement;
+  const heading = Array.from(root.querySelectorAll('h4')).find((h) => h.textContent.startsWith(title));
+  if (!heading) {
+    throw new Error(`Section "${title}" not rendered`);
+  }
+  return must(heading.parentElement, `parent of "${title}" heading`);
 }
 
 describe('label helpers', () => {
@@ -155,6 +158,10 @@ describe('renderActionCard', () => {
     expect(facts[1]?.classList.contains('fact-review')).toBe(true);
     expect(facts[1]?.textContent).toContain('Not found in input — please confirm');
     expect(facts[1]?.textContent).toContain('Needs review');
+  });
+
+  it('labels audio and image facts with their confidence', () => {
+    const facts = Array.from(renderActionCard(makeCard()).querySelectorAll('.fact'));
     expect(facts[2]?.textContent).toContain('Read from audio/image');
     expect(facts[2]?.textContent).toContain('Confidence 80%');
   });
@@ -294,8 +301,8 @@ describe('buildPlainText', () => {
 describe('emergency fallback', () => {
   it('renders the country emergency number when the AI is unavailable', () => {
     const el = renderEmergencyFallback({ name: 'United States', emergency: '911' }, 'AI unavailable.');
-    expect(el.querySelector('#card-title')?.textContent).toBe('Emergency number for United States');
-    expect(el.querySelector('#card-title')?.tagName).toBe('H3');
+    expect(el.querySelector('#fallback-card-title')?.textContent).toBe('Emergency number for United States');
+    expect(el.querySelector('#fallback-card-title')?.tagName).toBe('H3');
     expect(
       renderEmergencyFallback({ name: 'X', emergency: '1' }, 'm', document, { level: 2 }).querySelector('h2'),
     ).not.toBeNull();

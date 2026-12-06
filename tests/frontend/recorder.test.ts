@@ -5,7 +5,9 @@ import { audioExtension, clock } from '../../public/js/app/voice.js';
 import { FakeMediaRecorder, cleanNavigator, installFakeMic } from './fakes.js';
 
 describe('recorder.js', () => {
-  beforeEach(() => FakeMediaRecorder.reset());
+  beforeEach(() => {
+    FakeMediaRecorder.reset();
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -107,9 +109,7 @@ describe('recorder.js', () => {
   });
 
   it('propagates permission denial', async () => {
-    installFakeMic(async () => {
-      throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
-    });
+    installFakeMic(() => Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })));
     await expect(startRecording(window)).rejects.toMatchObject({ name: 'NotAllowedError' });
   });
 });

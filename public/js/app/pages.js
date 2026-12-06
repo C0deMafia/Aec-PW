@@ -36,7 +36,9 @@ const CARDS = { label: 'Action Cards', href: '/app/cards' };
  * @param {string} view
  */
 function showView(doc, view) {
-  for (const section of queryAll(doc, '[data-view]')) section.hidden = section.dataset.view !== view;
+  for (const section of queryAll(doc, '[data-view]')) {
+    section.hidden = section.dataset.view !== view;
+  }
 }
 
 /**
@@ -46,8 +48,11 @@ function showView(doc, view) {
  */
 function markNav(doc, group) {
   for (const link of queryAll(doc, '[data-nav]')) {
-    if (link.dataset.nav === group) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    if (link.dataset.nav === group) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
   }
 }
 
@@ -84,7 +89,9 @@ export function createPages({ els, doc, store, cardPage, beforeRender }) {
       showBreadcrumb(route, [WORKSPACE, CARDS, { label: page.title, href: route.path }]);
       return page;
     }
-    if (route.name === 'cards') els.cardListSlot.replaceChildren(renderCardList(store.list(), Date.now(), doc));
+    if (route.name === 'cards') {
+      els.cardListSlot.replaceChildren(renderCardList(store.list(), Date.now(), doc));
+    }
     showBreadcrumb(route, crumbsFor(route));
     return { title: route.title, heading: queryAll(doc, `[data-view="${view}"] h1`)[0] ?? null };
   };

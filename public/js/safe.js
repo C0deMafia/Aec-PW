@@ -63,6 +63,7 @@ export function safeHttpUrl(url) {
     const { protocol, href } = new URL(str(url));
     return protocol === 'https:' || protocol === 'http:' ? href : null;
   } catch {
+    // Not a parseable URL: reject it rather than render an unsafe link.
     return null;
   }
 }

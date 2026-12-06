@@ -9,19 +9,22 @@ import { createGeminiAnalyzer, type GeminiAnalyzer } from './services/gemini.js'
  */
 
 /** Gemini analyzer for the configured models, or `undefined` when no API key is set. */
-export function createAnalyzer(config: AppConfig): GeminiAnalyzer | undefined {
-  if (config.geminiApiKey === undefined) return undefined;
+export function createAnalyzer(config: AppConfig, logger?: Logger): GeminiAnalyzer | undefined {
+  if (config.geminiApiKey === undefined) {
+    return undefined;
+  }
   return createGeminiAnalyzer({
     apiKey: config.geminiApiKey,
     model: config.geminiModel,
     fallbackModels: config.geminiFallbackModels,
     liveCheckModel: config.geminiLiveCheckModel,
+    logger,
   });
 }
 
 /** Application dependencies derived from validated configuration. */
 export function appDepsFromConfig(config: AppConfig, logger: Logger): AppDeps {
-  const analyzer = createAnalyzer(config);
+  const analyzer = createAnalyzer(config, logger);
   if (analyzer === undefined) {
     logger.warn('GEMINI_API_KEY is not set; /api/analyze will return AI_UNAVAILABLE');
   }

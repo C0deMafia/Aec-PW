@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { must } from '../helpers/must.js';
 import { TOAST_MS, createStatus } from '../../public/js/app/status.js';
 
 function setup() {
@@ -7,7 +8,7 @@ function setup() {
     <p id="status" role="status"></p>
     <div id="error"><p id="error-text"></p><button id="retry-btn" hidden>Try again</button></div>
     <textarea id="text" aria-invalid="false"></textarea><p id="intake-error" hidden></p>`;
-  const get = (id: string) => document.getElementById(id) as HTMLElement;
+  const get = (id: string) => must(document.getElementById(id), `#${id}`);
   const els = {
     status: get('status'),
     errorBox: get('error'),

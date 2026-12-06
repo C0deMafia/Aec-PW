@@ -27,7 +27,9 @@ export function heroHeight(scrollY, full, min) {
  */
 export function heroProgress(scrollY, full, min) {
   const range = full - min;
-  if (!(range > 0)) return 0;
+  if (!(range > 0)) {
+    return 0;
+  }
   return Math.min(1, Math.max(0, scrollY / range));
 }
 
@@ -48,11 +50,15 @@ export function heroProgress(scrollY, full, min) {
  */
 function applyScroll(state, y) {
   const { slot, hero, full, min } = state;
-  if (full > min) hero.style.height = `${heroHeight(y, full, min)}px`;
+  if (full > min) {
+    hero.style.height = `${heroHeight(y, full, min)}px`;
+  }
   const progress = heroProgress(y, full, min);
   slot.style.setProperty('--hero-progress', progress.toFixed(PROGRESS_DECIMALS));
   const next = progress > CONDENSE_AT;
-  if (next === state.condensed) return;
+  if (next === state.condensed) {
+    return;
+  }
   state.condensed = next;
   slot.classList.toggle('is-condensed', next);
   state.onCondense?.(next);
@@ -78,7 +84,9 @@ function measureHero(state, win) {
  */
 export function initHero(slot, { win = window, reducedMotion = false, onCondense } = {}) {
   const hero = slot.querySelector('.hero');
-  if (!(hero instanceof HTMLElement) || reducedMotion) return null;
+  if (!(hero instanceof HTMLElement) || reducedMotion) {
+    return null;
+  }
   /** @type {HeroState} */
   const state = { slot, hero, full: 0, min: 0, condensed: false, onCondense };
   let frame = 0;
@@ -92,7 +100,9 @@ export function initHero(slot, { win = window, reducedMotion = false, onCondense
     update();
   };
   const onScroll = () => {
-    if (!frame) frame = win.requestAnimationFrame(update);
+    if (!frame) {
+      frame = win.requestAnimationFrame(update);
+    }
   };
 
   win.addEventListener('scroll', onScroll, { passive: true });
@@ -133,7 +143,9 @@ export function initReveal(elements, { win = window, reducedMotion = false } = {
   const observer = new win.IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
+        if (!entry.isIntersecting) {
+          continue;
+        }
         show(entry.target);
         observer.unobserve(entry.target);
       }

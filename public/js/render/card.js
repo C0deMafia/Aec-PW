@@ -34,6 +34,8 @@ import { list, percent, safeHttpUrl, str } from '../safe.js';
 
 /** Id of the card title heading; the workspace moves focus to it when a card page opens. */
 export const CARD_TITLE_ID = 'card-title';
+/** Id for the fallback heading, independent of the workspace card title. */
+export const FALLBACK_TITLE_ID = 'fallback-card-title';
 
 const REVIEW_NOTICE =
   'Some details could not be confirmed against your input. Check items marked “please confirm” before relying on them.';
@@ -128,7 +130,9 @@ function checkItem({ e, badge }, check) {
 /** @param {Builders} b @param {LiveCheckResult | undefined} live Nothing is shown when the check was skipped. */
 function liveCheck({ e, badge, section, sourceList }, live) {
   const status = liveBadge(live?.status);
-  if (!status) return null;
+  if (!status) {
+    return null;
+  }
   return section(
     'live',
     'Live web check (Google Search)',
@@ -141,7 +145,9 @@ function liveCheck({ e, badge, section, sourceList }, live) {
 /** @param {Builders} b @param {string} key @param {string} title @param {readonly unknown[] | undefined} items */
 function textList({ e, section }, key, title, items) {
   const values = list(items).map(str).filter(Boolean);
-  if (!values.length) return null;
+  if (!values.length) {
+    return null;
+  }
   return section(key, title, e('ul', { class: 'text-list' }, ...values.map((text) => e('li', { text }))));
 }
 
@@ -156,7 +162,9 @@ function mapsSection({ e, section, extLink }, card) {
     const href = safeHttpUrl(link?.url);
     return href ? [{ href, label: str(link?.label) || 'Open in Google Maps' }] : [];
   });
-  if (!maps.length) return null;
+  if (!maps.length) {
+    return null;
+  }
   return section(
     'maps',
     'Nearby services',
@@ -166,7 +174,9 @@ function mapsSection({ e, section, extLink }, card) {
 
 /** @param {Builders} b @param {ActionCard} card */
 function sourceDetails(b, card) {
-  if (!card.sourceText) return null;
+  if (!card.sourceText) {
+    return null;
+  }
   const language = card.detectedLanguage ? ` — detected language: ${str(card.detectedLanguage)}` : '';
   return details(
     b,
@@ -180,7 +190,9 @@ function contactsSection({ e, section, callLink }, card) {
   const links = list(card.contacts)
     .map(callLink)
     .filter((link) => link !== null);
-  if (!links.length) return null;
+  if (!links.length) {
+    return null;
+  }
   return section(
     'contacts',
     'Emergency contacts',
@@ -191,7 +203,9 @@ function contactsSection({ e, section, callLink }, card) {
 /** @param {Builders} b @param {ActionCard} card */
 function actionsSection(b, card) {
   const actions = list(card.actions);
-  if (!actions.length) return null;
+  if (!actions.length) {
+    return null;
+  }
   return b.section(
     'actions',
     'What to do now',
@@ -202,7 +216,9 @@ function actionsSection(b, card) {
 /** @param {Builders} b @param {ActionCard} card */
 function factsSection(b, card) {
   const facts = list(card.facts);
-  if (!facts.length) return null;
+  if (!facts.length) {
+    return null;
+  }
   return b.section(
     'facts',
     'Facts extracted from your input',
@@ -213,7 +229,9 @@ function factsSection(b, card) {
 /** @param {Builders} b @param {ActionCard} card */
 function checksDetails(b, card) {
   const checks = list(card.verification?.checks);
-  if (!checks.length) return null;
+  if (!checks.length) {
+    return null;
+  }
   return details(
     b,
     `Verification checks (${checks.length})`,
@@ -263,9 +281,9 @@ export function renderEmergencyFallback(country, message, doc = document, { leve
   const { e, callLink } = builders(doc);
   return e(
     'article',
-    { class: 'action-card fallback-card', 'aria-labelledby': CARD_TITLE_ID },
+    { class: 'action-card fallback-card', 'aria-labelledby': FALLBACK_TITLE_ID },
     e(headingTag(level), {
-      id: CARD_TITLE_ID,
+      id: FALLBACK_TITLE_ID,
       class: 'card-title',
       tabindex: '-1',
       text: `Emergency number for ${str(country.name)}`,

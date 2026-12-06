@@ -1,108 +1,22 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { listCountries } from '../../src/domain/contacts.js';
-import { ALLOWED_MIME_TYPES } from '../../src/domain/schema.js';
-import { initWorkspace } from '../../public/js/app.js';
+import { describe, expect, it, vi } from 'vitest';
 import { makeCard } from './fixtures.js';
-import { FakeMediaRecorder, cleanNavigator, installFakeMic } from './fakes.js';
-
-const APP_HTML = readFileSync(resolve(process.cwd(), 'public/app.html'), 'utf8');
-
-const CONFIG = {
-  languages: [
-    { code: 'en', name: 'English', nativeName: 'English' },
-    { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी' },
-  ],
-  countries: listCountries().filter((c) => c.code === 'IN' || c.code === 'US'),
-  aiAvailable: true,
-  requestTimeoutMs: 70_000,
-  limits: {
-    maxTextChars: 10_000,
-    maxFiles: 4,
-    maxFileBytes: 5 * 1024 * 1024,
-    allowedMimeTypes: [...ALLOWED_MIME_TYPES],
-  },
-};
-
-type Analyze = (body: Record<string, unknown>, init: RequestInit) => Response | Promise<Response>;
-
-const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
-const apiError = (
-  status: number,
-  code: string,
-  extra: Record<string, unknown> = {},
-  headers?: Record<string, string>,
-) => json(status, { error: { code, message: `${code} message`, requestId: 'req-9', ...extra } }, headers);
-
-const byId = <T extends HTMLElement = HTMLElement>(id: string): T => {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`#${id} missing`);
-  return el as T;
-};
-const visibleH1 = () => Array.from(document.querySelectorAll('h1')).find((h) => !h.closest('[hidden]'));
-const key = (target: EventTarget, k: string, init: KeyboardEventInit = {}) =>
-  target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
-
-/** The booted workspace, destroyed after every test so instances never overlap. */
-let workspace: ReturnType<typeof initWorkspace> | null = null;
-
-async function boot(analyze: Analyze, config: unknown = CONFIG, path = '/app') {
-  history.replaceState(null, '', path);
-  document.body.innerHTML = new DOMParser().parseFromString(APP_HTML, 'text/html').body.innerHTML;
-  const analyzeMock = vi.fn(analyze);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init: RequestInit = {}) => {
-      if (url === '/api/config') return config instanceof Response ? config : json(200, config);
-      return analyzeMock(JSON.parse(String(init.body)) as Record<string, unknown>, init);
-    }),
-  );
-  workspace = initWorkspace(document, window);
-  await vi.waitFor(() =>
-    expect(byId<HTMLSelectElement>('country-select').options.length === 2 || byId('status').textContent !== '').toBe(
-      true,
-    ),
-  );
-  return analyzeMock;
-}
-
-function typeText(value: string): void {
-  const text = byId<HTMLTextAreaElement>('intake-text');
-  text.value = value;
-  text.dispatchEvent(new Event('input'));
-}
-
-async function submitText(value: string): Promise<void> {
-  typeText(value);
-  byId<HTMLFormElement>('intake-form').requestSubmit();
-  await vi.waitFor(() => expect(byId('submit-btn').getAttribute('aria-disabled')).toBe('false'));
-  await vi.waitFor(() => expect(byId('card-region').getAttribute('aria-busy')).toBe('false'));
-}
-
-/** Submits and waits for the card page. */
-async function createCard(value = 'accident'): Promise<void> {
-  await submitText(value);
-  await vi.waitFor(() => expect(location.pathname).toMatch(/^\/app\/cards\//));
-}
-
-const click = (selector: string) => (document.querySelector(selector) as HTMLElement | null)?.click();
+import { FakeMediaRecorder, installFakeMic } from './fakes.js';
+import {
+  CONFIG,
+  json,
+  apiError,
+  byId,
+  boot,
+  typeText,
+  submitText,
+  createCard,
+  click,
+  useWorkspaceHooks,
+} from './appHelpers.js';
 
 describe('app.js', () => {
-  beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    window.scrollTo = vi.fn() as never;
-    sessionStorage.clear();
-    FakeMediaRecorder.reset();
-  });
-  afterEach(() => {
-    workspace?.destroy();
-    workspace = null;
-    vi.unstubAllGlobals();
-    cleanNavigator();
-  });
+  useWorkspaceHooks();
 
   describe('config and samples', () => {
     it('populates every language and country select from /api/config', async () => {
@@ -134,7 +48,9 @@ describe('app.js', () => {
       const buttons = byId('sample-list').querySelectorAll('button');
       expect(buttons).toHaveLength(3);
       buttons[1]?.click();
-      await vi.waitFor(() => expect(byId('status').textContent).toContain('Sample loaded: Chest pain'));
+      await vi.waitFor(() => {
+        expect(byId('status').textContent).toContain('Sample loaded: Chest pain');
+      });
       expect(byId<HTMLTextAreaElement>('intake-text').value).toContain('chest pain');
       expect(document.activeElement?.id).toBe('intake-text');
       expect(byId('char-count').textContent).toMatch(/^\d{3} \/ 10,000 characters$/);
@@ -144,11 +60,13 @@ describe('app.js', () => {
       await boot(() => json(200, makeCard()), CONFIG, '/app/samples');
       expect(byId('sample-grid').querySelectorAll(':scope > li')).toHaveLength(6);
       const flood = Array.from(byId('sample-grid').querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Flood warning'),
+        b.textContent.includes('Flood warning'),
       );
       flood?.click();
       expect(location.pathname).toBe('/app');
-      await vi.waitFor(() => expect(byId('status').textContent).toContain('Live web check turned on'));
+      await vi.waitFor(() => {
+        expect(byId('status').textContent).toContain('Live web check turned on');
+      });
       expect(byId('live-btn').getAttribute('aria-pressed')).toBe('true');
       expect(byId<HTMLTextAreaElement>('intake-text').value).toContain('Dam gates');
     });
@@ -168,19 +86,23 @@ describe('app.js', () => {
       vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
         new Proxy({}, { get: (_t, k) => (k === 'canvas' ? undefined : vi.fn()) }) as CanvasRenderingContext2D,
       );
-      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) =>
-        cb(new Blob(['png'], { type: 'image/png' })),
-      );
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => {
+        cb(new Blob(['png'], { type: 'image/png' }));
+      });
       let sent: Record<string, unknown> = {};
       await boot((body) => {
         sent = body;
         return json(200, makeCard());
       });
       click('[data-sample="prescription-photo"]');
-      await vi.waitFor(() => expect(byId('file-list').textContent).toContain('prescription-sample.png'));
+      await vi.waitFor(() => {
+        expect(byId('file-list').textContent).toContain('prescription-sample.png');
+      });
       byId('status').textContent = '';
       click('[data-sample="prescription-photo"]');
-      await vi.waitFor(() => expect(byId('status').textContent).toContain('Sample loaded'));
+      await vi.waitFor(() => {
+        expect(byId('status').textContent).toContain('Sample loaded');
+      });
       expect(byId('file-list').querySelectorAll('li')).toHaveLength(1);
       await createCard('Can you read this prescription?');
       expect(sent.files).toEqual([{ name: 'prescription-sample.png', mimeType: 'image/png', data: 'cG5n' }]);
@@ -206,8 +128,9 @@ describe('app.js', () => {
       Object.defineProperty(navigator, 'geolocation', {
         configurable: true,
         value: {
-          getCurrentPosition: (ok: PositionCallback) =>
-            ok({ coords: { latitude: 28.612345, longitude: 77.209876 } } as GeolocationPosition),
+          getCurrentPosition: (ok: PositionCallback) => {
+            ok({ coords: { latitude: 28.612345, longitude: 77.209876 } } as GeolocationPosition);
+          },
         },
       });
       const analyze = await boot(() => json(200, makeCard()));
@@ -258,7 +181,11 @@ describe('app.js', () => {
     it('continues without location when the user denies it', async () => {
       Object.defineProperty(navigator, 'geolocation', {
         configurable: true,
-        value: { getCurrentPosition: (_ok: PositionCallback, fail: PositionErrorCallback) => fail(null as never) },
+        value: {
+          getCurrentPosition: (_ok: PositionCallback, fail: PositionErrorCallback) => {
+            fail(null as never);
+          },
+        },
       });
       const analyze = await boot(() => json(200, makeCard()));
       byId('location-btn').click();
@@ -281,7 +208,9 @@ describe('app.js', () => {
       submit.focus();
       byId<HTMLFormElement>('intake-form').requestSubmit();
       byId<HTMLFormElement>('intake-form').requestSubmit();
-      await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => {
+        expect(analyze).toHaveBeenCalledTimes(1);
+      });
       expect(submit.getAttribute('aria-disabled')).toBe('true');
       expect(byId('submit-label').textContent).toBe('Creating Action Card…');
       expect(document.activeElement).toBe(submit);
@@ -295,7 +224,9 @@ describe('app.js', () => {
       expect(byId('status').textContent).toContain('usually takes 5–20 seconds');
       vi.useRealTimers();
       release(json(200, makeCard()));
-      await vi.waitFor(() => expect(submit.getAttribute('aria-disabled')).toBe('false'));
+      await vi.waitFor(() => {
+        expect(submit.getAttribute('aria-disabled')).toBe('false');
+      });
       expect(analyze).toHaveBeenCalledTimes(1);
     });
 
@@ -309,10 +240,14 @@ describe('app.js', () => {
       );
       typeText('help');
       byId<HTMLFormElement>('intake-form').requestSubmit();
-      await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => {
+        expect(analyze).toHaveBeenCalledTimes(1);
+      });
       click('[data-nav="emergency"]');
       release(json(200, makeCard()));
-      await vi.waitFor(() => expect(byId('recent-list').children).toHaveLength(1));
+      await vi.waitFor(() => {
+        expect(byId('recent-list').children).toHaveLength(1);
+      });
       expect(location.pathname).toBe('/app/emergency');
     });
 
@@ -324,7 +259,9 @@ describe('app.js', () => {
     ])('offers retry and the emergency number for %s', async (code, status) => {
       await boot(() => apiError(status, code));
       await submitText('help');
-      await vi.waitFor(() => expect(byId('retry-btn').hidden).toBe(false));
+      await vi.waitFor(() => {
+        expect(byId('retry-btn').hidden).toBe(false);
+      });
       expect(byId('error-text').textContent).toContain('Reference: req-9.');
       expect(byId('card-region').querySelector('a.call-btn')?.getAttribute('href')).toBe('tel:112');
       expect(byId('card-region').querySelector('h2')?.textContent).toBe('Emergency number for India');
@@ -353,7 +290,9 @@ describe('app.js', () => {
       await boot(() => apiError(429, 'RATE_LIMITED', {}, { 'Retry-After': '0' }));
       await submitText('help');
       expect(byId('error-text').textContent).toContain('wait a moment');
-      await vi.waitFor(() => expect(byId('retry-btn').hidden).toBe(false));
+      await vi.waitFor(() => {
+        expect(byId('retry-btn').hidden).toBe(false);
+      });
     });
 
     it('maps a 413 without an error envelope to PAYLOAD_TOO_LARGE', async () => {
@@ -369,23 +308,29 @@ describe('app.js', () => {
       await submitText('help');
       expect(byId('error-text').textContent).toContain('Could not reach LifeBridge');
       byId('retry-btn').click();
-      await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => {
+        expect(analyze).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('aborts after the timeout from /api/config', async () => {
       await boot(
         (_body, init) =>
           new Promise<Response>((_resolve, reject) => {
-            init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+            init.signal?.addEventListener('abort', () => {
+              reject(new DOMException('aborted', 'AbortError'));
+            });
           }),
         { ...CONFIG, requestTimeoutMs: 30 },
       );
       await submitText('help');
       expect(byId('error-text').textContent).toContain('took too long');
-      await vi.waitFor(() => expect(byId('retry-btn').hidden).toBe(false));
+      await vi.waitFor(() => {
+        expect(byId('retry-btn').hidden).toBe(false);
+      });
     });
 
-    it('treats an unexpected failure while building the request as INTERNAL', async () => {
+    it('explains a file that cannot be read while building the request', async () => {
       await boot(() => json(200, makeCard()));
       const input = byId<HTMLInputElement>('file-input');
       Object.defineProperty(input, 'files', {
@@ -393,7 +338,9 @@ describe('app.js', () => {
         configurable: true,
       });
       input.dispatchEvent(new Event('change'));
-      await vi.waitFor(() => expect(byId('file-list').children).toHaveLength(1));
+      await vi.waitFor(() => {
+        expect(byId('file-list').children).toHaveLength(1);
+      });
       vi.stubGlobal(
         'FileReader',
         class {
@@ -403,7 +350,7 @@ describe('app.js', () => {
         },
       );
       await submitText('x');
-      expect(byId('error-text').textContent).toContain('Something went wrong');
+      expect(byId('error-text').textContent).toContain('Could not read an attached file');
     });
   });
 
@@ -425,7 +372,9 @@ describe('app.js', () => {
       ];
       Object.defineProperty(input, 'files', { value: files, configurable: true });
       input.dispatchEvent(new Event('change'));
-      await vi.waitFor(() => expect(byId('file-list').querySelectorAll('li')).toHaveLength(2));
+      await vi.waitFor(() => {
+        expect(byId('file-list').querySelectorAll('li')).toHaveLength(2);
+      });
       expect(byId('error-text').textContent).toContain('a.txt: unsupported type');
       expect(Array.from(byId('file-list').querySelectorAll('.file-icon')).map((i) => i.textContent)).toEqual([
         'PDF',
@@ -454,11 +403,15 @@ describe('app.js', () => {
       btn.click();
       expect(gum).toHaveBeenCalledTimes(1);
       grant({ getTracks: () => [track] });
-      await vi.waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('true'));
+      await vi.waitFor(() => {
+        expect(btn.getAttribute('aria-pressed')).toBe('true');
+      });
       expect(byId('record-label').textContent).toBe('Record voice note');
       expect(byId('record-timer').hidden).toBe(false);
       btn.click();
-      await vi.waitFor(() => expect(byId('file-list').textContent).toContain('voice-note-1.webm'));
+      await vi.waitFor(() => {
+        expect(byId('file-list').textContent).toContain('voice-note-1.webm');
+      });
       expect(btn.getAttribute('aria-pressed')).toBe('false');
       expect(track.stop).toHaveBeenCalled();
     });
@@ -468,9 +421,13 @@ describe('app.js', () => {
       await boot(() => json(200, makeCard()));
       const btn = byId<HTMLButtonElement>('record-btn');
       btn.click();
-      await vi.waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('true'));
+      await vi.waitFor(() => {
+        expect(btn.getAttribute('aria-pressed')).toBe('true');
+      });
       FakeMediaRecorder.instances[0]?.onerror?.({ error: new Error('device lost') });
-      await vi.waitFor(() => expect(byId('error-text').textContent).toContain('Recording could not start'));
+      await vi.waitFor(() => {
+        expect(byId('error-text').textContent).toContain('The voice note could not be saved');
+      });
       expect(btn.getAttribute('aria-pressed')).toBe('false');
       expect(byId('file-list').childElementCount).toBe(0);
     });
@@ -479,19 +436,23 @@ describe('app.js', () => {
       installFakeMic();
       const analyze = await boot(() => json(200, makeCard()));
       byId('record-btn').click();
-      await vi.waitFor(() => expect(byId('record-btn').getAttribute('aria-pressed')).toBe('true'));
+      await vi.waitFor(() => {
+        expect(byId('record-btn').getAttribute('aria-pressed')).toBe('true');
+      });
       byId<HTMLFormElement>('intake-form').requestSubmit();
-      await vi.waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => {
+        expect(analyze).toHaveBeenCalledTimes(1);
+      });
       expect(analyze.mock.calls[0]?.[0].files).toEqual([expect.objectContaining({ mimeType: 'audio/webm' })]);
     });
 
     it('explains microphone denial', async () => {
-      installFakeMic(async () => {
-        throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
-      });
+      installFakeMic(() => Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })));
       await boot(() => json(200, makeCard()));
       byId('record-btn').click();
-      await vi.waitFor(() => expect(byId('error-text').textContent).toContain('Microphone access was blocked'));
+      await vi.waitFor(() => {
+        expect(byId('error-text').textContent).toContain('Microphone access was blocked');
+      });
       expect(byId('record-btn').getAttribute('aria-pressed')).toBe('false');
     });
 
@@ -499,222 +460,6 @@ describe('app.js', () => {
       await boot(() => json(200, makeCard()));
       expect(byId<HTMLButtonElement>('record-btn').disabled).toBe(true);
       expect(byId('record-label').textContent).toContain('not supported');
-    });
-  });
-
-  describe('pages and navigation', () => {
-    it('lists created cards and links back to them; handles unknown ids and routes', async () => {
-      await boot(() => json(200, makeCard()), CONFIG, '/app/cards');
-      expect(visibleH1()?.textContent).toBe('Action Cards');
-      expect(byId('card-list-slot').textContent).toContain('No Action Cards yet');
-      expect(byId('breadcrumb').querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('/app/cards');
-      expect(document.querySelector('[data-nav="cards"]')?.getAttribute('aria-current')).toBe('page');
-      click('#card-list-slot a');
-      expect(location.pathname).toBe('/app');
-      expect(document.querySelector('[data-nav="new"]')?.getAttribute('aria-current')).toBe('page');
-      expect(byId('breadcrumb').hidden).toBe(true);
-      await createCard();
-      click('[data-nav="cards"]');
-      expect(byId('card-list-slot').querySelectorAll('a.card-row')).toHaveLength(1);
-      click('#card-list-slot a.card-row');
-      expect(document.activeElement?.id).toBe('card-title');
-      expect(document.querySelector('[data-nav="cards"]')?.getAttribute('aria-current')).toBe('page');
-
-      history.pushState(null, '', '/app/cards/missing');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      expect(visibleH1()?.textContent).toBe('Action Card not found');
-      expect(byId('summary-slot').hidden).toBe(true);
-      expect(document.title).toBe('Action Card not found · LifeBridge');
-
-      history.pushState(null, '', '/app/nope');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      expect(visibleH1()?.textContent).toBe('Page not found');
-      expect(document.activeElement).toBe(visibleH1());
-      expect(byId('status').textContent).toBe('Page not found page');
-    });
-
-    it('restores cards from sessionStorage on reload', async () => {
-      sessionStorage.setItem(
-        'lifebridge.cards.v1',
-        JSON.stringify([{ id: 'saved', createdAt: Date.now(), card: makeCard({ domain: 'fire' }) }]),
-      );
-      await boot(() => json(200, makeCard()), CONFIG, '/app/cards/saved');
-      expect(byId('card-title').textContent).toBe('Fire');
-      expect(byId('recent-list').textContent).toContain('Fire');
-    });
-
-    it('keeps cards in memory when the browser blocks sessionStorage', async () => {
-      vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
-        throw new DOMException('Storage is disabled', 'SecurityError');
-      });
-      await boot(() => json(200, makeCard({ domain: 'fire' })));
-      await createCard();
-      expect(byId('recent-list').textContent).toContain('Fire');
-    });
-
-    it('switches country on the emergency page and keeps every country control in sync', async () => {
-      await boot(() => json(200, makeCard()), CONFIG, '/app/emergency');
-      expect(byId('call-slot').querySelectorAll('a.call-card')).toHaveLength(7);
-      expect(byId('sos-link').getAttribute('href')).toBe('tel:112');
-      const select = byId<HTMLSelectElement>('emergency-country');
-      select.value = 'US';
-      select.dispatchEvent(new Event('change'));
-      expect(Array.from(byId('call-slot').querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual([
-        'tel:911',
-      ]);
-      expect(byId<HTMLSelectElement>('country-select').value).toBe('US');
-      expect(byId<HTMLSelectElement>('qs-country').value).toBe('US');
-      expect(byId('sos-link').getAttribute('href')).toBe('tel:911');
-      expect(byId('sos-link').textContent).toContain('Emergency · 911');
-      expect(byId('country-name').textContent).toBe('United States, emergency number 911');
-    });
-
-    it('opens quick settings from the brand card and syncs the language', async () => {
-      await boot(() => json(200, makeCard()));
-      const brand = byId('brand-btn');
-      brand.click();
-      expect(byId('quick-settings').hidden).toBe(false);
-      expect(brand.getAttribute('aria-expanded')).toBe('true');
-      const qs = byId<HTMLSelectElement>('qs-language');
-      qs.value = 'hi';
-      qs.dispatchEvent(new Event('change', { bubbles: true }));
-      expect(byId<HTMLSelectElement>('language-select').value).toBe('hi');
-      expect(byId('quick-settings').hidden).toBe(false);
-      key(qs, 'Escape');
-      expect(byId('quick-settings').hidden).toBe(true);
-      expect(document.activeElement).toBe(brand);
-      brand.click();
-      document.body.click();
-      expect(byId('quick-settings').hidden).toBe(true);
-    });
-
-    it('filters suggestions, samples and recent cards from the sidebar search', async () => {
-      await boot(() => json(200, makeCard()));
-      await createCard();
-      click('[data-nav="new"]');
-      const search = byId<HTMLInputElement>('search');
-      key(document.body, 'k', { ctrlKey: true });
-      expect(document.activeElement).toBe(search);
-      key(byId('intake-text'), '/');
-      search.value = 'chest';
-      search.dispatchEvent(new Event('input'));
-      const shown = (id: string) => Array.from(byId(id).children).filter((li) => !(li as HTMLElement).hidden).length;
-      expect(shown('sample-list')).toBe(1);
-      expect(shown('sample-grid')).toBe(1);
-      expect(shown('recent-list')).toBe(0);
-      expect(byId('search-empty').hidden).toBe(true);
-      search.value = 'road accident';
-      search.dispatchEvent(new Event('input'));
-      expect(shown('recent-list')).toBe(1);
-      search.value = 'zzz';
-      search.dispatchEvent(new Event('input'));
-      expect(byId('search-empty').hidden).toBe(false);
-      key(search, 'Escape');
-      expect(search.value).toBe('');
-      expect(shown('sample-list')).toBe(3);
-      key(search, 'Escape');
-    });
-
-    it('collapses Recent and shows overflow on demand', async () => {
-      const entries = Array.from({ length: 7 }, (_, n) => ({ id: `c${n}`, createdAt: Date.now(), card: makeCard() }));
-      sessionStorage.setItem('lifebridge.cards.v1', JSON.stringify(entries));
-      await boot(() => json(200, makeCard()));
-      const shown = () => Array.from(byId('recent-list').children).filter((li) => !(li as HTMLElement).hidden).length;
-      expect(shown()).toBe(5);
-      expect(byId('recent-more-label').textContent).toBe('Show 2 more');
-      byId('recent-more').click();
-      expect(shown()).toBe(7);
-      expect(byId('recent-more-label').textContent).toBe('Show less');
-      byId('recent-toggle').click();
-      expect(byId('recent-body').hidden).toBe(true);
-      expect(byId('recent-toggle').getAttribute('aria-expanded')).toBe('false');
-      byId('recent-toggle').click();
-      expect(byId('recent-body').hidden).toBe(false);
-    });
-
-    it('runs the mobile drawer: open, Escape, backdrop, Ctrl+K and navigation close it', async () => {
-      await boot(() => json(200, makeCard()));
-      const menu = byId('menu-btn');
-      const sidebar = byId('sidebar');
-      menu.click();
-      expect(sidebar.classList.contains('is-open')).toBe(true);
-      expect(menu.getAttribute('aria-expanded')).toBe('true');
-      expect(sidebar.contains(document.activeElement)).toBe(true);
-      key(document.body, 'Escape');
-      expect(sidebar.classList.contains('is-open')).toBe(false);
-      expect(document.activeElement).toBe(menu);
-      menu.click();
-      byId('sidebar-backdrop').click();
-      expect(byId('sidebar-backdrop').hidden).toBe(true);
-      vi.stubGlobal('matchMedia', () => ({ matches: true }));
-      key(document.body, 'k', { ctrlKey: true });
-      expect(sidebar.classList.contains('is-open')).toBe(true);
-      click('[data-nav="samples"]');
-      expect(sidebar.classList.contains('is-open')).toBe(false);
-      key(document.body, 'Escape');
-    });
-  });
-
-  describe('card tools', () => {
-    it('reads aloud, copies SMS, downloads JSON and prints', async () => {
-      const speak = vi.fn();
-      const cancel = vi.fn();
-      vi.stubGlobal('speechSynthesis', { speak, cancel });
-      vi.stubGlobal(
-        'SpeechSynthesisUtterance',
-        class extends EventTarget {
-          lang = '';
-          rate = 1;
-          constructor(public text: string) {
-            super();
-          }
-        },
-      );
-      const writeText = vi.fn(async () => undefined);
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-      const createObjectURL = vi.fn(() => 'blob:card');
-      const revokeObjectURL = vi.fn();
-      Object.assign(URL, { createObjectURL, revokeObjectURL });
-      const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-
-      await boot(() => json(200, makeCard()));
-      await createCard();
-      const speakBtn = byId('speak-btn');
-      expect(speakBtn.hidden).toBe(false);
-      speakBtn.click();
-      expect(speakBtn.getAttribute('aria-pressed')).toBe('true');
-      expect(speakBtn.textContent?.trim()).toBe('Read aloud');
-      const utterance = speak.mock.calls[0]?.[0] as { text: string; lang: string } & EventTarget;
-      expect(utterance.text).toContain('Severity: Critical');
-      expect(utterance.lang).toBe('en');
-      utterance.dispatchEvent(new Event('end'));
-      expect(speakBtn.getAttribute('aria-pressed')).toBe('false');
-      speakBtn.click();
-      speakBtn.click();
-      expect(speakBtn.getAttribute('aria-pressed')).toBe('false');
-
-      byId('copy-btn').click();
-      await vi.waitFor(() => expect(byId('status').textContent).toContain('copied'));
-      expect(writeText).toHaveBeenCalledWith(makeCard().smsText);
-      writeText.mockRejectedValueOnce(new Error('blocked'));
-      byId('copy-btn').click();
-      await vi.waitFor(() => expect(byId('error-text').textContent).toContain('Copy failed'));
-
-      vi.useFakeTimers();
-      byId('download-btn').click();
-      expect(createObjectURL).toHaveBeenCalled();
-      vi.advanceTimersByTime(1000);
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:card');
-      vi.useRealTimers();
-
-      byId('print-btn').click();
-      byId('top-print').click();
-      expect(print).toHaveBeenCalledTimes(2);
-      window.dispatchEvent(new Event('beforeprint'));
-      expect(Array.from(byId('card-doc').querySelectorAll('details')).every((d) => d.open)).toBe(true);
-      byId('summary-slot').click();
-      Reflect.deleteProperty(URL, 'createObjectURL');
-      Reflect.deleteProperty(URL, 'revokeObjectURL');
     });
   });
 });

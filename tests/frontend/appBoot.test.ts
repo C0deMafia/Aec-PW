@@ -11,7 +11,7 @@ it('auto-initialises on DOMContentLoaded only while the document is still loadin
   document.body.innerHTML = new DOMParser().parseFromString(APP_HTML, 'text/html').body.innerHTML;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response('{}', { status: 503 })),
+    vi.fn(() => Promise.resolve(new Response('{}', { status: 503 }))),
   );
   const state = vi.spyOn(document, 'readyState', 'get').mockReturnValue('interactive');
   await import('../../public/js/app.js');
@@ -20,6 +20,8 @@ it('auto-initialises on DOMContentLoaded only while the document is still loadin
   expect(sampleButtons()).toBe(0);
   document.dispatchEvent(new Event('DOMContentLoaded'));
   expect(sampleButtons()).toBe(3);
-  await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toContain('Using defaults'));
+  await vi.waitFor(() => {
+    expect(document.getElementById('status')?.textContent).toContain('Using defaults');
+  });
   vi.unstubAllGlobals();
 });

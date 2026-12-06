@@ -40,7 +40,9 @@ describe('app.html (static) accessibility', () => {
     }
     expect(document.querySelector('a.skip-link')?.getAttribute('href')).toBe('#main');
     for (const view of Array.from(document.querySelectorAll('[data-view]'))) {
-      if (view.getAttribute('data-view') !== 'card') expect(view.querySelector('h1[tabindex="-1"]')).not.toBeNull();
+      if (view.getAttribute('data-view') !== 'card') {
+        expect(view.querySelector('h1[tabindex="-1"]')).not.toBeNull();
+      }
     }
   });
 
@@ -65,10 +67,12 @@ describe('app.html (static) accessibility', () => {
       'emergency-country',
       'search',
     ]) {
-      expect(document.querySelector(`label[for="${id}"]`)?.textContent?.trim()).toBeTruthy();
+      expect(document.querySelector(`label[for="${id}"]`)?.textContent.trim()).toBeTruthy();
     }
-    for (const id of ['record-btn', 'location-btn', 'live-btn']) expect(attr(id, 'aria-pressed')).toBe('false');
-    expect(document.getElementById('submit-btn')?.textContent?.trim()).toBe('Create Action Card');
+    for (const id of ['record-btn', 'location-btn', 'live-btn']) {
+      expect(attr(id, 'aria-pressed')).toBe('false');
+    }
+    expect(document.getElementById('submit-btn')?.textContent.trim()).toBe('Create Action Card');
     expect(attr('brand-btn', 'aria-controls')).toBe('quick-settings');
     expect(attr('menu-btn', 'aria-controls')).toBe('sidebar');
     expect(attr('recent-toggle', 'aria-controls')).toBe('recent-body');
@@ -111,7 +115,7 @@ describe('every workspace view has zero axe violations', () => {
     document.body.innerHTML = parsed.body.innerHTML;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response('{}', { status: 500 })),
+      vi.fn(() => Promise.resolve(new Response('{}', { status: 500 }))),
     );
     initWorkspace(document, window);
   });

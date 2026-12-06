@@ -13,6 +13,7 @@ export const DOSAGE_REPLACEMENT = 'the dose prescribed by a doctor';
 export interface GuardResult {
   text: string;
   changed: boolean;
+  count: number;
 }
 
 /* ------------------------- prompt injection ------------------------- */
@@ -39,12 +40,12 @@ const DOSAGE_RE =
 
 /** Replaces medication doses in model-written advice (the app never prescribes). */
 export function stripDosages(text: string): GuardResult {
-  let changed = false;
+  let count = 0;
   const result = text.replace(DOSAGE_RE, () => {
-    changed = true;
+    count += 1;
     return DOSAGE_REPLACEMENT;
   });
-  return { text: result, changed };
+  return { text: result, changed: count > 0, count };
 }
 
 /* --------------------------- phone numbers --------------------------- */
@@ -74,27 +75,35 @@ const digitsOf = (raw: string): string =>
 export function redactUnknownNumbers(text: string, country: CountryCode): GuardResult {
   const allowed = allowedNumbers(country);
   const isAllowed = (raw: string): boolean => allowed.has(digitsOf(raw));
-  let changed = false;
+  let count = 0;
 
   const afterVerbs = text.replace(PHONE_CONTEXT_RE, (match, verb: string, gap: string, num: string) => {
-    if (isAllowed(num)) return match;
+    if (isAllowed(num)) {
+      return match;
+    }
     // "Call 911 2 times": the verified number is the first token; the rest is ordinary text.
     const firstToken = LEADING_NUMBER_RE.exec(num)?.[0] ?? '';
-    if (!firstToken.startsWith('+') && allowed.has(digitsOf(firstToken))) return match;
-    changed = true;
+    if (!firstToken.startsWith('+') && allowed.has(digitsOf(firstToken))) {
+      return match;
+    }
+    count += 1;
     return `${verb}${gap}${REDACTED_NUMBER}`;
   });
   const beforeVerbs = afterVerbs.replace(PHONE_SUFFIX_RE, (match, num: string, gap: string, verb: string) => {
-    if (isAllowed(num)) return match;
-    changed = true;
+    if (isAllowed(num)) {
+      return match;
+    }
+    count += 1;
     return `${REDACTED_NUMBER}${gap}${verb}`;
   });
   const result = beforeVerbs.replace(LONG_DIGITS_RE, (num) => {
-    if (isAllowed(num)) return num;
-    changed = true;
+    if (isAllowed(num)) {
+      return num;
+    }
+    count += 1;
     return REDACTED_NUMBER;
   });
-  return { text: result, changed };
+  return { text: result, changed: count > 0, count };
 }
 
 /* ----------------------------- combined ----------------------------- */
@@ -128,13 +137,19 @@ export function createAdviceGuard(country: CountryCode): AdviceGuard {
     advice(text) {
       const numbers = redactUnknownNumbers(text, country);
       const dosage = stripDosages(numbers.text);
-      if (numbers.changed) tally.redactions += 1;
-      if (dosage.changed) tally.dosageEdits += 1;
+      if (numbers.changed) {
+        tally.redactions += numbers.count;
+      }
+      if (dosage.changed) {
+        tally.dosageEdits += dosage.count;
+      }
       return { text: dosage.text, redacted: numbers.changed, dosed: dosage.changed };
     },
     numbers(text) {
       const numbers = redactUnknownNumbers(text, country);
-      if (numbers.changed) tally.redactions += 1;
+      if (numbers.changed) {
+        tally.redactions += numbers.count;
+      }
       return numbers.text;
     },
     tally,

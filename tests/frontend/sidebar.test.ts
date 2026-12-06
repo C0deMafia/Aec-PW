@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { must } from '../helpers/must.js';
 import { RECENT_LIMIT, createSidebar, filterRecent, filterSearchable, toQuery } from '../../public/js/app/sidebar.js';
 import { getElements } from '../../public/js/app/elements.js';
 import { createCardStore } from '../../public/js/app/store.js';
@@ -9,8 +10,11 @@ import { createCardStore } from '../../public/js/app/store.js';
 function items(texts: string[], attribute?: 'data-search'): HTMLElement[] {
   return texts.map((text) => {
     const li = document.createElement('li');
-    if (attribute) li.setAttribute(attribute, text);
-    else li.textContent = text;
+    if (attribute) {
+      li.setAttribute(attribute, text);
+    } else {
+      li.textContent = text;
+    }
     return li;
   });
 }
@@ -39,8 +43,8 @@ describe('sidebar drawer and shortcuts', () => {
     'restores the background and focus on %s close',
     (close) => {
       const { els, sidebar } = setup();
-      const main = document.querySelector('main') as HTMLElement;
-      const skip = document.querySelector('.skip-link') as HTMLElement;
+      const main = must(document.querySelector('main'), 'main');
+      const skip = must(document.querySelector('.skip-link'), '.skip-link');
       skip.setAttribute('inert', '');
       els.menuBtn.click();
       expect(main.hasAttribute('inert')).toBe(true);
@@ -50,10 +54,16 @@ describe('sidebar drawer and shortcuts', () => {
       expect(document.activeElement).toBe(els.brandBtn);
       const closers: Record<string, () => void> = {
         escape: () => key(els.brandBtn, 'Escape'),
-        backdrop: () => els.backdrop.click(),
+        backdrop: () => {
+          els.backdrop.click();
+        },
         link: () => els.sidebar.querySelector<HTMLAnchorElement>('a[href]')?.click(),
-        controller: () => sidebar.closePanels(),
-        abort: () => listeners.abort(),
+        controller: () => {
+          sidebar.closePanels();
+        },
+        abort: () => {
+          listeners.abort();
+        },
       };
       closers[close]?.();
       expect(main.hasAttribute('inert')).toBe(false);
@@ -128,7 +138,7 @@ describe('sidebar search', () => {
   });
 
   it('shows the first Recent items without a query, all of them on demand', () => {
-    const recent = items(Array.from({ length: RECENT_LIMIT + 2 }, (_, n) => `Card ${n}`));
+    const recent = items(Array.from({ length: RECENT_LIMIT + 2 }, (_, n) => `Card ${String(n)}`));
     expect(filterRecent(recent, '', { limit: RECENT_LIMIT, showAll: false })).toBe(RECENT_LIMIT + 2);
     expect(shown(recent)).toBe(RECENT_LIMIT);
     filterRecent(recent, '', { limit: RECENT_LIMIT, showAll: true });

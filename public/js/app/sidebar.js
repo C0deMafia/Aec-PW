@@ -25,7 +25,9 @@ function drawerBackground(els) {
   let current = els.sidebar;
   while (current.parentElement) {
     for (const sibling of current.parentElement.children) {
-      if (sibling instanceof HTMLElement && sibling !== current && sibling !== els.backdrop) targets.add(sibling);
+      if (sibling instanceof HTMLElement && sibling !== current && sibling !== els.backdrop) {
+        targets.add(sibling);
+      }
     }
     current = current.parentElement;
   }
@@ -41,7 +43,9 @@ function drawerFocusables(els) {
 
 /** @param {Elements} els @param {KeyboardEvent} event Keeps Tab within the drawer. */
 function containTab(els, event) {
-  if (event.key !== 'Tab') return;
+  if (event.key !== 'Tab') {
+    return;
+  }
   const items = drawerFocusables(els);
   const first = items[0] ?? els.sidebar;
   const last = items.at(-1) ?? first;
@@ -72,7 +76,9 @@ export function filterRecent(items, query, { limit, showAll }) {
   items.forEach((item, index) => {
     const match = !query || (item.textContent ?? '').toLowerCase().includes(query);
     item.hidden = !match || (!query && !showAll && index >= limit);
-    if (match) matches += 1;
+    if (match) {
+      matches += 1;
+    }
   });
   return matches;
 }
@@ -87,7 +93,9 @@ export function filterSearchable(items, query) {
   let visible = 0;
   for (const item of items) {
     item.hidden = Boolean(query) && !(item.dataset.search ?? '').toLowerCase().includes(query);
-    if (!item.hidden) visible += 1;
+    if (!item.hidden) {
+      visible += 1;
+    }
   }
   return visible;
 }
@@ -107,7 +115,9 @@ function createPanels(els) {
   const isDrawerOpen = () => els.sidebar.classList.contains('is-open');
   /** @param {boolean} open Opening moves focus into the drawer. */
   const setDrawer = (open) => {
-    if (open === isDrawerOpen()) return;
+    if (open === isDrawerOpen()) {
+      return;
+    }
     els.sidebar.classList.toggle('is-open', open);
     els.backdrop.hidden = !open;
     els.menuBtn.setAttribute('aria-expanded', String(open));
@@ -118,7 +128,9 @@ function createPanels(els) {
       }
       (drawerFocusables(els)[0] ?? els.sidebar).focus();
     } else {
-      for (const [element, inert] of background) element.toggleAttribute('inert', inert);
+      for (const [element, inert] of background) {
+        element.toggleAttribute('inert', inert);
+      }
       background.clear();
       els.menuBtn.focus();
     }
@@ -155,7 +167,9 @@ function createSearch(els, doc) {
     },
     /** @param {KeyboardEvent} event Escape clears a non-empty search without closing anything else. */
     onKeydown(event) {
-      if (event.key !== 'Escape' || !els.search.value) return;
+      if (event.key !== 'Escape' || !els.search.value) {
+        return;
+      }
       event.stopPropagation();
       els.search.value = '';
       apply();
@@ -171,15 +185,47 @@ function createSearch(els, doc) {
  * @param {ReturnType<typeof createPanels>} panels
  */
 function handleShortcut(event, els, win, panels) {
-  if (panels.isDrawerOpen()) containTab(els, event);
-  if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey) {
+  if (panels.isDrawerOpen()) {
+    containTab(els, event);
+  }
+  if (isSearchShortcut(event)) {
     event.preventDefault();
-    if (win.matchMedia?.(DRAWER_MEDIA).matches) panels.setDrawer(true);
-    els.search.focus();
-  } else if (event.key === 'Escape' && !els.quickSettings.hidden) {
+    focusSearch(els, win, panels);
+    return;
+  }
+  if (event.key === 'Escape') {
+    closePanel(els, panels);
+  }
+}
+
+/** @param {KeyboardEvent} event */
+function isSearchShortcut(event) {
+  return event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey;
+}
+
+/**
+ * @param {Elements} els
+ * @param {Window} win
+ * @param {ReturnType<typeof createPanels>} panels
+ */
+function focusSearch(els, win, panels) {
+  if (win.matchMedia?.(DRAWER_MEDIA).matches) {
+    panels.setDrawer(true);
+  }
+  els.search.focus();
+}
+
+/**
+ * @param {Elements} els
+ * @param {ReturnType<typeof createPanels>} panels
+ */
+function closePanel(els, panels) {
+  if (!els.quickSettings.hidden) {
     panels.setQuick(false);
     els.brandBtn.focus();
-  } else if (event.key === 'Escape' && panels.isDrawerOpen()) {
+    return;
+  }
+  if (panels.isDrawerOpen()) {
     panels.setDrawer(false);
     els.menuBtn.focus();
   }
@@ -211,7 +257,9 @@ function bindSidebar(deps, panels, search, signal) {
   const options = { signal };
   /** @param {Event} event Clicks outside the brand card close the quick settings. */
   const onDocumentClick = (event) => {
-    if (!els.quickSettings.hidden && !closestOf(event.target, '.brand-card', HTMLElement)) panels.setQuick(false);
+    if (!els.quickSettings.hidden && !closestOf(event.target, '.brand-card', HTMLElement)) {
+      panels.setQuick(false);
+    }
   };
   els.brandBtn.addEventListener('click', () => panels.setQuick(els.quickSettings.hidden), options);
   doc.addEventListener('click', onDocumentClick, options);
@@ -236,7 +284,9 @@ function bindDrawer({ els, doc }, panels, signal) {
   els.sidebar.addEventListener(
     'click',
     (event) => {
-      if (closestOf(event.target, 'a[href]', HTMLAnchorElement)) panels.setDrawer(false);
+      if (closestOf(event.target, 'a[href]', HTMLAnchorElement)) {
+        panels.setDrawer(false);
+      }
     },
     options,
   );

@@ -14,7 +14,7 @@ import { describeFailure, postAnalyze } from './api.js';
  * @typedef {import('../types.js').ActionCard} ActionCard
  * @typedef {import('../types.js').AnalyzeFailure} AnalyzeFailure
  * @typedef {import('../types.js').AnalyzeRequest} AnalyzeRequest
- * @typedef {import('../types.js').AppConfig} AppConfig
+ * @typedef {import('../types.js').PublicConfig} AppConfig
  * @typedef {import('../types.js').SampleIntake} SampleIntake
  * @typedef {import('./attachments.js').Attachments} Attachments
  * @typedef {import('./elements.js').Elements} Elements
@@ -47,7 +47,9 @@ const roundCoordinate = (value) => Math.round(value * LOCATION_PRECISION) / LOCA
  */
 const getLocation = ({ geolocation }) =>
   new Promise((resolve) => {
-    if (!geolocation) return resolve(undefined);
+    if (!geolocation) {
+      return resolve(undefined);
+    }
     geolocation.getCurrentPosition(
       ({ coords }) => resolve({ lat: roundCoordinate(coords.latitude), lng: roundCoordinate(coords.longitude) }),
       () => resolve(undefined),
@@ -138,7 +140,9 @@ async function loadSample({ els, doc, status, attachments }, view, sample) {
  */
 function useSample(deps, view, id) {
   const sample = SAMPLES.find((candidate) => candidate.id === id);
-  if (!sample) return;
+  if (!sample) {
+    return;
+  }
   deps.showComposer();
   void loadSample(deps, view, sample);
 }
@@ -156,11 +160,18 @@ async function buildRequest({ els, win, status, settings, attachments }) {
     liveCheck: isPressed(els.liveBtn),
   };
   const text = els.text.value.trim();
-  if (text) body.text = text;
-  if (!isPressed(els.locationBtn)) return body;
+  if (text) {
+    body.text = text;
+  }
+  if (!isPressed(els.locationBtn)) {
+    return body;
+  }
   const location = await getLocation(win.navigator);
-  if (location) body.location = location;
-  else status.announce('Location unavailable. Continuing without nearby services.');
+  if (location) {
+    body.location = location;
+  } else {
+    status.announce('Location unavailable. Continuing without nearby services.');
+  }
   return body;
 }
 
@@ -215,24 +226,46 @@ function checkIntake({ els, status, attachments, voice }) {
  * @param {ComposerView} view
  */
 async function submit(deps, view) {
-  if (view.isBusy()) return;
+  if (view.isBusy()) {
+    return;
+  }
   deps.status.showError('');
-  if (!checkIntake(deps)) return;
+  if (!checkIntake(deps)) {
+    return;
+  }
   view.setBusy(true);
   view.showStep(STEP.reading);
   await deps.voice.finish();
-  deps.status.announce('Analyzing your input. This usually takes 5–20 seconds…');
-  try {
-    const body = await buildRequest(deps);
-    view.startStructuring();
-    const result = await postAnalyze(body, deps.config().requestTimeoutMs);
+  if (!checkIntake(deps)) {
     view.setBusy(false);
-    if (result.card === undefined) showFailure(deps, result);
-    else finish(deps, view, result.card);
+    return;
+  }
+  await processSubmission(deps, view);
+}
+
+/**
+ * Builds the request, sends it and shows the resulting card or server failure.
+ * @param {ComposerDeps} deps
+ * @param {ComposerView} view
+ */
+async function processSubmission(deps, view) {
+  deps.status.announce('Analyzing your input. This usually takes 5–20 seconds…');
+  let body;
+  try {
+    body = await buildRequest(deps);
   } catch {
     view.setBusy(false);
-    showFailure(deps, { code: 'INTERNAL' });
+    deps.status.showError('Could not read an attached file. Remove it and try again.');
+    return;
   }
+  view.startStructuring();
+  const result = await postAnalyze(body, deps.config().requestTimeoutMs);
+  view.setBusy(false);
+  if (result.card === undefined) {
+    showFailure(deps, result);
+    return;
+  }
+  finish(deps, view, result.card);
 }
 
 /**
@@ -247,7 +280,9 @@ function bindComposer(deps, view, signal) {
   const send = () => void submit(deps, view);
   const onInput = () => {
     view.updateCounter();
-    if (els.text.value.trim()) status.setFieldError('');
+    if (els.text.value.trim()) {
+      status.setFieldError('');
+    }
   };
   /** @param {Event} event */
   const onSubmit = (event) => {
@@ -257,7 +292,9 @@ function bindComposer(deps, view, signal) {
   /** @param {Event} event */
   const onSampleClick = (event) => {
     const sampleButton = closestOf(event.target, '[data-sample]', HTMLElement);
-    if (sampleButton?.dataset.sample) useSample(deps, view, sampleButton.dataset.sample);
+    if (sampleButton?.dataset.sample) {
+      useSample(deps, view, sampleButton.dataset.sample);
+    }
   };
   els.text.addEventListener('input', onInput, options);
   for (const toggle of [els.locationBtn, els.liveBtn]) {

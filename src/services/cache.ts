@@ -20,7 +20,9 @@ export class LruCache<T> {
 
   get(key: string): T | undefined {
     const entry = this.entries.get(key);
-    if (entry === undefined) return undefined;
+    if (entry === undefined) {
+      return undefined;
+    }
     if (entry.expiresAt <= this.now()) {
       this.entries.delete(key);
       return undefined;
@@ -31,12 +33,16 @@ export class LruCache<T> {
   }
 
   set(key: string, value: T): void {
-    if (this.maxEntries === 0 || this.ttlMs === 0) return;
+    if (this.maxEntries === 0 || this.ttlMs === 0) {
+      return;
+    }
     this.entries.delete(key);
     this.entries.set(key, { value, expiresAt: this.now() + this.ttlMs });
     while (this.entries.size > this.maxEntries) {
       const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
+      if (oldest === undefined) {
+        break;
+      }
       this.entries.delete(oldest);
     }
   }
@@ -48,7 +54,9 @@ export class LruCache<T> {
 
 /** Deterministic JSON (sorted keys) so logically equal requests hash identically. */
 export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(',')}]`;
+  }
   if (value !== null && typeof value === 'object') {
     const obj = value as Record<string, unknown>;
     const keys = Object.keys(obj)

@@ -1,6 +1,8 @@
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { AppError, httpStatusOf } from './errors.js';
 
+const NOT_FOUND_STATUS = 404;
+
 /**
  * Static website served next to the API: landing page (`/`), workspace
  * (`/app` and its client-side sub pages), assets, and a browser 404 page.
@@ -17,8 +19,12 @@ const REVALIDATE = 'no-cache';
 
 /** Cache-Control for a static file, by type. */
 export function cacheControlFor(filePath: string): string {
-  if (/\.woff2$/.test(filePath)) return IMMUTABLE;
-  if (/\.(svg|png|ico)$/.test(filePath)) return ONE_DAY;
+  if (filePath.endsWith('.woff2')) {
+    return IMMUTABLE;
+  }
+  if (/\.(svg|png|ico)$/.test(filePath)) {
+    return ONE_DAY;
+  }
   return REVALIDATE;
 }
 
@@ -31,7 +37,9 @@ export function isWorkspacePath(method: string, pathname: string): boolean {
 function sendPage(res: Response, next: NextFunction, root: string, file: string, status = 200): void {
   res.status(status).setHeader('Cache-Control', REVALIDATE);
   res.sendFile(file, { root }, (err) => {
-    if (err) next(httpStatusOf(err) === 404 ? new AppError('NOT_FOUND') : err);
+    if (err) {
+      next(httpStatusOf(err) === NOT_FOUND_STATUS ? new AppError('NOT_FOUND') : err);
+    }
   });
 }
 
@@ -40,7 +48,10 @@ export function staticSite(publicDir: string): Router {
   const router = express.Router();
 
   router.use((req: Request, res: Response, next: NextFunction) => {
-    if (!isWorkspacePath(req.method, req.path)) return next();
+    if (!isWorkspacePath(req.method, req.path)) {
+      next();
+      return;
+    }
     sendPage(res, next, publicDir, 'app.html');
   });
 
@@ -55,8 +66,11 @@ export function staticSite(publicDir: string): Router {
 
   // People who mistype a URL get a readable page; API clients keep the JSON envelope.
   router.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/api/') || !req.accepts('html')) return next();
-    sendPage(res, next, publicDir, '404.html', 404);
+    if (req.path.startsWith('/api/') || !req.accepts('html')) {
+      next();
+      return;
+    }
+    sendPage(res, next, publicDir, '404.html', NOT_FOUND_STATUS);
   });
 
   return router;

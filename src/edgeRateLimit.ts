@@ -1,5 +1,6 @@
 import { AppError, toEnvelope } from './errors.js';
 import { resolveRequestId } from './middleware/requestId.js';
+import type { Logger } from './logger.js';
 
 /**
  * Edge rate limiting for Cloudflare Workers (Workers Rate Limiting API).
@@ -15,6 +16,7 @@ export interface RateLimitBinding {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
+/** Optional edge rate limiters; a missing one is skipped. */
 export interface EdgeLimiters {
   /** Per client IP, e.g. 6 Action Cards per minute. */
   perClient?: RateLimitBinding;
@@ -35,15 +37,21 @@ export function isLimitedRequest(request: Request): boolean {
  * A limiter that throws (binding unavailable) fails open: the in-process
  * limiter still applies, and availability matters more than a missed count.
  */
-export async function checkEdgeLimits(request: Request, limiters: EdgeLimiters): Promise<Response | null> {
-  if (!isLimitedRequest(request)) return null;
+export async function checkEdgeLimits(
+  request: Request,
+  limiters: EdgeLimiters,
+  logger: Logger,
+): Promise<Response | null> {
+  if (!isLimitedRequest(request)) {
+    return null;
+  }
   const clientIp = request.headers.get('cf-connecting-ip') ?? 'unknown';
   const checks: [RateLimitBinding | undefined, string][] = [
     [limiters.perClient, `ip:${clientIp}`],
     [limiters.global, 'global'],
   ];
   for (const [binding, key] of checks) {
-    if (binding !== undefined && !(await allows(binding, key))) {
+    if (binding !== undefined && !(await allows(binding, key, logger))) {
       return rateLimitedResponse(request.headers.get('x-request-id'));
     }
   }
@@ -51,10 +59,11 @@ export async function checkEdgeLimits(request: Request, limiters: EdgeLimiters):
 }
 
 /** One limiter check; a binding that throws fails open (the in-process limiter still applies). */
-async function allows(binding: RateLimitBinding, key: string): Promise<boolean> {
+async function allows(binding: RateLimitBinding, key: string, logger: Logger): Promise<boolean> {
   try {
     return (await binding.limit({ key })).success;
-  } catch {
+  } catch (err) {
+    logger.warn('edge rate limiter failed open', { error: err instanceof Error ? err.message : 'unknown' });
     return true;
   }
 }

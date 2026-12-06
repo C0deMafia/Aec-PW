@@ -23,13 +23,13 @@ describe('stripDosages', () => {
     '५०.५ mg',
     '২.৫ ml',
   ])('removes localized medication doses in %j', (text) => {
-    expect(stripDosages(text)).toEqual({ text: DOSAGE_REPLACEMENT, changed: true });
+    expect(stripDosages(text)).toMatchObject({ text: DOSAGE_REPLACEMENT, changed: true, count: 1 });
   });
 
   it.each(['५०० मि.ली. पानी', '5 मि.ली. ओआरएस', '200 ml पानी', '২০০ ml of fluids', '500 ml water'])(
     '%j remains first aid',
     (text) => {
-      expect(stripDosages(text)).toEqual({ text, changed: false });
+      expect(stripDosages(text)).toMatchObject({ text, changed: false, count: 0 });
     },
   );
   it.each(['Take 500 mg paracetamol', 'Give 2 tablets now', 'Use 10 units of insulin', 'Two puffs: 2 puffs'])(
@@ -44,7 +44,7 @@ describe('stripDosages', () => {
   it.each(['Give 200 ml of ORS water', 'Drink 500 ml of clean water', 'Move 100 metres away'])(
     'leaves first-aid volumes and distances in %j untouched',
     (text) => {
-      expect(stripDosages(text)).toEqual({ text, changed: false });
+      expect(stripDosages(text)).toMatchObject({ text, changed: false, count: 0 });
     },
   );
 });
@@ -53,14 +53,18 @@ describe('redactUnknownNumbers', () => {
   it.each(['कॉल', 'फोन', 'फ़ोन', 'संपर्क', 'কল', 'ফোন', 'call karo', 'phone karo'])(
     'redacts an unknown short number after %j',
     (verb) => {
-      expect(redactUnknownNumbers(`${verb} 999`, 'IN')).toEqual({ text: `${verb} ${REDACTED_NUMBER}`, changed: true });
+      expect(redactUnknownNumbers(`${verb} 999`, 'IN')).toMatchObject({
+        text: `${verb} ${REDACTED_NUMBER}`,
+        changed: true,
+        count: 1,
+      });
     },
   );
 
   it.each(['112 पर कॉल करें', '११२ पर कॉल करें', '১১২ ফোন', 'कॉल ११२', 'ফোন ১১২', 'Call ११२ 2 times'])(
     'keeps localized directory numbers in %j',
     (text) => {
-      expect(redactUnknownNumbers(text, 'IN')).toEqual({ text, changed: false });
+      expect(redactUnknownNumbers(text, 'IN')).toMatchObject({ text, changed: false, count: 0 });
     },
   );
 
@@ -71,12 +75,16 @@ describe('redactUnknownNumbers', () => {
     },
   );
   it('keeps numbers from the verified directory', () => {
-    expect(redactUnknownNumbers('Call 112 or 108 now', 'IN')).toEqual({ text: 'Call 112 or 108 now', changed: false });
+    expect(redactUnknownNumbers('Call 112 or 108 now', 'IN')).toMatchObject({
+      text: 'Call 112 or 108 now',
+      changed: false,
+      count: 0,
+    });
   });
 
   it('redacts a number after a calling verb that is not in the directory', () => {
     const result = redactUnknownNumbers('Call 1077 for updates', 'IN');
-    expect(result).toEqual({ text: `Call ${REDACTED_NUMBER} for updates`, changed: true });
+    expect(result).toEqual({ text: `Call ${REDACTED_NUMBER} for updates`, changed: true, count: 1 });
   });
 
   it('redacts long digit runs even without a calling verb', () => {
@@ -86,6 +94,12 @@ describe('redactUnknownNumbers', () => {
   it('applies the directory of the selected country', () => {
     expect(redactUnknownNumbers('Call 911', 'US').changed).toBe(false);
     expect(redactUnknownNumbers('Call 911', 'IN').changed).toBe(true);
+  });
+
+  it('counts each matched number and dosage in a single advice field', () => {
+    const guard = createAdviceGuard('IN');
+    guard.advice('Call 9876543210 or dial 1077; take 500 mg and 2 tablets.');
+    expect(guard.tally).toEqual({ redactions: 2, dosageEdits: 2 });
   });
 });
 

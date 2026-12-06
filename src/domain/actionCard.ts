@@ -2,12 +2,14 @@ import { resolveContacts, type CountryCode } from './contacts.js';
 import {
   OUTPUT_LIMITS,
   type ActionCard,
+  type CardMeta,
   type EmergencyContact,
   type LiveCheckResult,
   type MapsLink,
   type ModelOutput,
   type Service,
   type Severity,
+  type VerificationCheck,
 } from './schema.js';
 import { squish, truncate } from './text.js';
 import { overallStatus, type VerificationResult } from './verify.js';
@@ -21,14 +23,16 @@ export const SMS_MAX_CHARS = 300;
 
 /** Budget for each part of the SMS text so the whole message fits {@link SMS_MAX_CHARS}. */
 const SMS_PART_CHARS = { summary: 140, firstAction: 80 } as const;
-/** Decimal places for coordinates: 4 in the SMS (about 11 m), 5 in map searches (about 1 m). */
-const SMS_COORD_DECIMALS = 4;
+/** Decimal places for coordinates in compact SMS and maps searches. */
+const COORD_DECIMALS = { sms: 4, maps: 5 } as const;
 
+/** Latitude/longitude shared by the user (opt-in), in decimal degrees. */
 export interface Coordinates {
   lat: number;
   lng: number;
 }
 
+/** Everything buildActionCard needs to assemble one Action Card. */
 export interface BuildCardInput {
   output: ModelOutput;
   verification: VerificationResult;
@@ -36,7 +40,7 @@ export interface BuildCardInput {
   outputLanguage: string;
   location: Coordinates | undefined;
   liveCheck: LiveCheckResult;
-  meta: { requestId: string; model: string; latencyMs: number };
+  meta: Pick<CardMeta, 'requestId' | 'model' | 'latencyMs'>;
 }
 
 const MAP_QUERIES: Partial<Record<Service, { label: string; query: string }>> = {
@@ -49,13 +53,17 @@ const MAP_QUERIES: Partial<Record<Service, { label: string; query: string }>> = 
 
 /** Google Maps search links (Maps URLs API) for services relevant to the situation. */
 export function buildMapsLinks(services: readonly Service[], location: Coordinates | undefined): MapsLink[] {
-  if (location === undefined) return [];
-  const coords = `${location.lat.toFixed(5)},${location.lng.toFixed(5)}`;
+  if (location === undefined) {
+    return [];
+  }
+  const coords = `${location.lat.toFixed(COORD_DECIMALS.maps)},${location.lng.toFixed(COORD_DECIMALS.maps)}`;
   const seen = new Set<string>();
   const links: MapsLink[] = [];
   for (const service of services) {
     const target = MAP_QUERIES[service];
-    if (target === undefined || seen.has(target.query)) continue;
+    if (target === undefined || seen.has(target.query)) {
+      continue;
+    }
     seen.add(target.query);
     const params = new URLSearchParams({ api: '1', query: `${target.query} near ${coords}` });
     links.push({ label: target.label, url: `https://www.google.com/maps/search/?${params.toString()}` });
@@ -86,10 +94,12 @@ export function buildSmsText(input: {
     parts.push(`Do now: ${truncate(squish(input.firstAction), SMS_PART_CHARS.firstAction)}`);
   }
   const primary = input.contacts[0];
-  if (primary !== undefined) parts.push(`Call ${primary.number}.`);
+  if (primary !== undefined) {
+    parts.push(`Call ${primary.number}.`);
+  }
   if (input.location !== undefined) {
     parts.push(
-      `Loc: ${input.location.lat.toFixed(SMS_COORD_DECIMALS)},${input.location.lng.toFixed(SMS_COORD_DECIMALS)}`,
+      `Loc: ${input.location.lat.toFixed(COORD_DECIMALS.sms)},${input.location.lng.toFixed(COORD_DECIMALS.sms)}`,
     );
   }
   return truncate(parts.join(' '), SMS_MAX_CHARS);
@@ -101,9 +111,17 @@ const clip = (s: string): string => truncate(s, OUTPUT_LIMITS.fieldChars);
 function cardReport({ verification, liveCheck }: BuildCardInput): VerificationResult['report'] {
   const checks = [...verification.report.checks];
   if (liveCheck.status !== 'skipped') {
+    let status: VerificationCheck['status'];
+    if (liveCheck.status === 'corroborated') {
+      status = 'pass';
+    } else if (liveCheck.status === 'contradicted') {
+      status = 'fail';
+    } else {
+      status = 'warn';
+    }
     checks.push({
       id: 'live_check',
-      status: liveCheck.status === 'corroborated' ? 'pass' : liveCheck.status === 'contradicted' ? 'fail' : 'warn',
+      status,
       message: `Live web cross-check: ${liveCheck.status}.`,
     });
   }
@@ -111,8 +129,9 @@ function cardReport({ verification, liveCheck }: BuildCardInput): VerificationRe
 }
 
 function cardActions(actions: VerificationResult['actions']): ActionCard['actions'] {
-  // +1 leaves room for the "call now" step the escalation check may prepend.
-  return actions.slice(0, OUTPUT_LIMITS.actions + 1).map((action) => ({
+  const escalationAdded = actions[0]?.flags.includes('escalation_added') === true;
+  const limit = OUTPUT_LIMITS.actions + Number(escalationAdded);
+  return actions.slice(0, limit).map((action) => ({
     ...action,
     instruction: clip(action.instruction),
     rationale: clip(action.rationale),

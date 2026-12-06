@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { must } from '../helpers/must.js';
 import { NOT_FOUND, ROUTES, createRouter, isInternalLink, matchRoute } from '../../public/js/app/router.js';
 
 describe('matchRoute', () => {
@@ -28,7 +29,9 @@ describe('isInternalLink', () => {
   const origin = 'http://localhost:3000';
   function link(attrs: Record<string, string>): HTMLAnchorElement {
     const a = document.createElement('a');
-    for (const [k, v] of Object.entries(attrs)) a.setAttribute(k, v);
+    for (const [k, v] of Object.entries(attrs)) {
+      a.setAttribute(k, v);
+    }
     return a;
   }
   const click = (init: MouseEventInit = {}) => new MouseEvent('click', { button: 0, cancelable: true, ...init });
@@ -63,7 +66,7 @@ describe('createRouter', () => {
     history.replaceState(null, '', '/app');
     document.body.innerHTML =
       '<h1 tabindex="-1">Page</h1><a id="cards" href="/app/cards" data-link>Cards</a><a id="ext" href="/app/cards">Plain</a>';
-    heading = document.querySelector('h1') as HTMLHeadingElement;
+    heading = must(document.querySelector('h1'), 'h1');
   });
   afterEach(() => vi.restoreAllMocks());
 

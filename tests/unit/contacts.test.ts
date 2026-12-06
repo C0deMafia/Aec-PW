@@ -88,6 +88,8 @@ describe('listCountries', () => {
   });
 
   it('has a directory entry for every listed country', () => {
-    for (const code of COUNTRY_CODES) expect(DIRECTORY[code].code).toBe(code);
+    for (const code of COUNTRY_CODES) {
+      expect(DIRECTORY[code].code).toBe(code);
+    }
   });
 });

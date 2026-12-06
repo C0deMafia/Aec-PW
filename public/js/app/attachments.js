@@ -18,8 +18,12 @@ import { icon } from '../render/icons.js';
  * @returns {'IMG' | 'AUD' | 'PDF'}
  */
 function fileKind(mimeType) {
-  if (mimeType.startsWith('image/')) return 'IMG';
-  if (mimeType.startsWith('audio/')) return 'AUD';
+  if (mimeType.startsWith('image/')) {
+    return 'IMG';
+  }
+  if (mimeType.startsWith('audio/')) {
+    return 'AUD';
+  }
   return 'PDF';
 }
 
@@ -118,7 +122,9 @@ function removeFile(deps, state, id) {
   const { files } = state;
   const index = files.findIndex((attachment) => attachment.id === id);
   const removed = files[index];
-  if (!removed) return; // a chip left over from a file already dropped by removeByName()
+  if (!removed) {
+    return;
+  } // a chip left over from a file already dropped by removeByName()
   files.splice(index, 1);
   renderChips(deps, state);
   const buttons = deps.els.fileList.querySelectorAll('button');
@@ -139,9 +145,13 @@ async function addFiles(deps, state, fileList) {
   status.setFieldError('');
   const current = deps.limits();
   const { accepted, errors } = await checkFiles(fileList, state.files.length, current, deps.doc);
-  for (const item of accepted) state.files.push({ id: state.nextId++, ...item });
+  for (const item of accepted) {
+    state.files.push({ id: state.nextId++, ...item });
+  }
   renderChips(deps, state);
-  if (errors.length) status.showError(errors.join(' '));
+  if (errors.length) {
+    status.showError(errors.join(' '));
+  }
   if (accepted.length) {
     status.announce(`${accepted.length} file(s) attached. ${state.files.length} of ${current.maxFiles} used.`);
   }

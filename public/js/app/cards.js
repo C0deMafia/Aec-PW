@@ -47,7 +47,9 @@ function createSpeech(doc, win) {
     stop,
     /** @param {ActionCard | null} card Speaks the card, or stops when already speaking. */
     toggle(card) {
-      if (!card || button()?.getAttribute('aria-pressed') === 'true') return stop();
+      if (!card || button()?.getAttribute('aria-pressed') === 'true') {
+        return stop();
+      }
       const utterance = new SpeechSynthesisUtterance(buildPlainText(card));
       utterance.lang = card.meta?.outputLanguage ?? 'en';
       utterance.rate = SPEECH_RATE;
@@ -138,7 +140,9 @@ function bindCardPage({ els, win }, tools, signal) {
     lookup(tools, button?.id)?.();
   };
   const openDetails = () => {
-    for (const details of els.cardDoc.querySelectorAll('details')) details.open = true;
+    for (const details of els.cardDoc.querySelectorAll('details')) {
+      details.open = true;
+    }
   };
   els.summarySlot.addEventListener('click', onToolClick, { signal });
   els.topPrint.addEventListener('click', () => win.print(), { signal });
@@ -170,7 +174,9 @@ export function createCardPage(deps) {
    */
   function render(id) {
     const entry = id === undefined ? null : store.get(id);
-    if (!entry) return renderMissing(deps);
+    if (!entry) {
+      return renderMissing(deps);
+    }
     card = entry.card;
     return renderCard(deps, card);
   }

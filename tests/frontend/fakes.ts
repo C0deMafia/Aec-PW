@@ -19,13 +19,17 @@ export class FakeMediaRecorder {
   onerror: ((event: { error?: Error }) => void) | null = null;
 
   constructor(_stream: unknown, options?: { mimeType?: string }) {
-    if (FakeMediaRecorder.failOn === 'construct') throw new Error('construct failed');
+    if (FakeMediaRecorder.failOn === 'construct') {
+      throw new Error('construct failed');
+    }
     this.mimeType = FakeMediaRecorder.reportedType ?? options?.mimeType ?? '';
     FakeMediaRecorder.instances.push(this);
   }
 
   start(): void {
-    if (FakeMediaRecorder.failOn === 'start') throw new Error('start failed');
+    if (FakeMediaRecorder.failOn === 'start') {
+      throw new Error('start failed');
+    }
     this.state = 'recording';
   }
 
@@ -46,7 +50,7 @@ export class FakeMediaRecorder {
 /** Installs a fake microphone; returns the track spy and the getUserMedia mock. */
 export function installFakeMic(getUserMedia?: () => Promise<unknown>) {
   const track = { stop: vi.fn() };
-  const gum = vi.fn(getUserMedia ?? (async () => ({ getTracks: () => [track] })));
+  const gum = vi.fn(getUserMedia ?? (() => Promise.resolve({ getTracks: () => [track] })));
   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: gum }, configurable: true });
   vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
   return { track, gum };

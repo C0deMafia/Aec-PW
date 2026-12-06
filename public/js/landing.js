@@ -25,8 +25,11 @@ export function syncNav(nav, key) {
   const links = queryAll(nav, 'a[data-nav]');
   const target = links.some((link) => link.dataset.nav === key) ? key : NAV_OVERVIEW;
   for (const link of links) {
-    if (link.dataset.nav === target) link.setAttribute('aria-current', 'true');
-    else link.removeAttribute('aria-current');
+    if (link.dataset.nav === target) {
+      link.setAttribute('aria-current', 'true');
+    } else {
+      link.removeAttribute('aria-current');
+    }
   }
 }
 
@@ -78,17 +81,23 @@ export function initLanding(doc = document, win = window, { mount = mountClouds 
   const nav = doc.querySelector('[data-nav-root]');
   let condensed = false;
   const tabs = startTabs(doc, win, reducedMotion, (key) => {
-    if (condensed && nav) syncNav(nav, key);
+    if (condensed && nav) {
+      syncNav(nav, key);
+    }
   });
   const hero = startHero(doc, win, reducedMotion, (value) => {
     condensed = value;
-    if (nav) syncNav(nav, value ? tabs?.key : NAV_OVERVIEW);
+    if (nav) {
+      syncNav(nav, value ? tabs?.key : NAV_OVERVIEW);
+    }
   });
 
   /** @param {Event} event Nav links with `data-tab` also select that tab. */
   const onNavClick = (event) => {
     const link = closestOf(event.target, 'a[data-tab]', HTMLAnchorElement);
-    if (link?.dataset.tab && tabs) tabs.show(link.dataset.tab);
+    if (link?.dataset.tab && tabs) {
+      tabs.show(link.dataset.tab);
+    }
   };
   nav?.addEventListener('click', onNavClick);
   initReveal(queryAll(doc, '[data-reveal]'), { win, reducedMotion });

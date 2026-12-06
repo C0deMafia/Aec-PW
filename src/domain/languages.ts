@@ -28,6 +28,7 @@ export const LANGUAGE_CODES = LANGUAGES.map((l) => l.code) as unknown as readonl
   ...(typeof LANGUAGES)[number]['code'][],
 ];
 
+/** Supported output language code. */
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
 
 /** English name of a supported language code; falls back to English. */

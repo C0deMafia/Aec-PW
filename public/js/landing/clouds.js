@@ -38,7 +38,8 @@ const MAX_FRAME_STEP_MS = 100;
 const FRAME_SLACK_MS = 2;
 const MS_PER_SECOND = 1000;
 /** One triangle that covers the whole viewport. */
-const FULLSCREEN_TRIANGLE = new Float32Array([-1, -1, 3, -1, -1, 3]);
+const TRIANGLE_EXTENT = 3;
+const FULLSCREEN_TRIANGLE = new Float32Array([-1, -1, TRIANGLE_EXTENT, -1, -1, TRIANGLE_EXTENT]);
 const VERTEX_COUNT = 3;
 const COMPONENTS_PER_VERTEX = 2;
 /** Attribute slot of `a_pos` in the vertex shader. */
@@ -84,10 +85,14 @@ function parseColor(hex) {
  */
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
-  if (!shader) return null;
+  if (!shader) {
+    return null;
+  }
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    return shader;
+  }
   gl.deleteShader(shader);
   return null;
 }
@@ -107,6 +112,7 @@ function getContext(canvas, scene) {
       powerPreference: 'low-power',
     });
   } catch {
+    // No WebGL: the caller shows the static CSS sky instead.
     return null;
   }
 }
@@ -121,12 +127,16 @@ function compileProgram(gl, scene) {
   const vert = compile(gl, gl.VERTEX_SHADER, VERT);
   const frag = compile(gl, gl.FRAGMENT_SHADER, SOURCES[scene]);
   const program = vert && frag ? gl.createProgram() : null;
-  if (!vert || !frag || !program) return null;
+  if (!vert || !frag || !program) {
+    return null;
+  }
   gl.attachShader(program, vert);
   gl.attachShader(program, frag);
   gl.bindAttribLocation(program, POSITION_ATTRIBUTE, 'a_pos');
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    return null;
+  }
   return { program, vert, frag };
 }
 
@@ -221,7 +231,9 @@ function createFrameLoop(win, draw, opts, canRun) {
   /** @param {number} now */
   const tick = (now) => {
     frame = 0;
-    if (!canRun()) return;
+    if (!canRun()) {
+      return;
+    }
     const dt = Math.min(now - last, MAX_FRAME_STEP_MS);
     if (dt >= MS_PER_SECOND / opts.fps - FRAME_SLACK_MS) {
       elapsed += (dt / MS_PER_SECOND) * opts.speed;
@@ -233,7 +245,9 @@ function createFrameLoop(win, draw, opts, canRun) {
   return {
     elapsed: () => elapsed,
     start() {
-      if (frame || !canRun()) return;
+      if (frame || !canRun()) {
+        return;
+      }
       last = win.performance.now();
       frame = win.requestAnimationFrame(tick);
     },

@@ -16,7 +16,7 @@ import { SYSTEM_INSTRUCTION } from '../../src/services/prompt.js';
 import { validModelOutput } from '../helpers/fixtures.js';
 
 const sdk = vi.hoisted(() => ({
-  generateContent: vi.fn(),
+  generateContent: vi.fn<(request: { model: string }) => Promise<unknown>>(),
   constructorArgs: [] as unknown[],
 }));
 
@@ -245,10 +245,9 @@ describe('model failover', () => {
 
   it('moves to the next model only when the current one is overloaded', async () => {
     const tried: string[] = [];
-    const result = await withModelFailover(['a', 'b', 'c'], new AbortController().signal, async (m) => {
+    const result = await withModelFailover(['a', 'b', 'c'], new AbortController().signal, (m) => {
       tried.push(m);
-      if (m === 'a') throw busy(503);
-      return `ok:${m}`;
+      return m === 'a' ? Promise.reject(busy(503)) : Promise.resolve(`ok:${m}`);
     });
     expect(result).toBe('ok:b');
     expect(tried).toEqual(['a', 'b']);
@@ -257,9 +256,9 @@ describe('model failover', () => {
   it('does not fail over on a request error', async () => {
     const tried: string[] = [];
     await expect(
-      withModelFailover(['a', 'b'], new AbortController().signal, async (m) => {
+      withModelFailover(['a', 'b'], new AbortController().signal, (m) => {
         tried.push(m);
-        throw busy(400);
+        return Promise.reject(busy(400));
       }),
     ).rejects.toMatchObject({ status: 400 });
     expect(tried).toEqual(['a']);
@@ -270,9 +269,9 @@ describe('model failover', () => {
     ac.abort();
     const tried: string[] = [];
     await expect(
-      withModelFailover(['a', 'b'], ac.signal, async (m) => {
+      withModelFailover(['a', 'b'], ac.signal, (m) => {
         tried.push(m);
-        throw busy(503);
+        return Promise.reject(busy(503));
       }),
     ).rejects.toMatchObject({ status: 503 });
     expect(tried).toEqual(['a']);
@@ -280,11 +279,9 @@ describe('model failover', () => {
 
   it('rethrows the last error when every model is overloaded, or fails with no models', async () => {
     await expect(
-      withModelFailover(['a', 'b'], new AbortController().signal, async () => {
-        throw busy(503);
-      }),
+      withModelFailover(['a', 'b'], new AbortController().signal, () => Promise.reject(busy(503))),
     ).rejects.toMatchObject({ status: 503 });
-    await expect(withModelFailover([], new AbortController().signal, async () => 'x')).rejects.toThrow(
+    await expect(withModelFailover([], new AbortController().signal, () => Promise.resolve('x'))).rejects.toThrow(
       /No Gemini model/,
     );
   });
@@ -334,11 +331,13 @@ describe('per-model deadline', () => {
       new AbortController().signal,
       (m, attemptSignal) => {
         tried.push(m);
-        if (m === 'fast') return Promise.resolve('ok:fast');
+        if (m === 'fast') {
+          return Promise.resolve('ok:fast');
+        }
         return new Promise<string>((_resolve, reject) => {
-          attemptSignal.addEventListener('abort', () =>
-            reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
-          );
+          attemptSignal.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          });
         });
       },
       20,
@@ -353,9 +352,9 @@ describe('per-model deadline', () => {
     await withModelFailover(
       ['only'],
       outer,
-      async (_m, attemptSignal) => {
+      (_m, attemptSignal) => {
         seen = attemptSignal;
-        return 'x';
+        return Promise.resolve('x');
       },
       20,
     );

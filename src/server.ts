@@ -24,5 +24,9 @@ function shutdown(signal: string): void {
   setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
 }
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => {
+  shutdown('SIGTERM');
+});
+process.on('SIGINT', () => {
+  shutdown('SIGINT');
+});

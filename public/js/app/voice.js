@@ -4,6 +4,7 @@
  * through aria-pressed. A finished recording is attached like any other file.
  */
 import { MAX_RECORDING_MS, describeMicError, isRecordingSupported, startRecording } from './recorder.js';
+import { errorName } from '../safe.js';
 
 /**
  * @typedef {import('./attachments.js').Attachments} Attachments
@@ -16,6 +17,11 @@ const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 /** Seconds always show two digits, e.g. `0:05`. */
 const SECOND_DIGITS = 2;
+const PERMISSION_ERROR_NAMES = new Set(['NotAllowedError', 'SecurityError']);
+const VOICE_SAVE_ERROR = 'The voice note could not be saved. Please record again or type the situation.';
+
+/** @param {unknown} err */
+const isPermissionError = (err) => PERMISSION_ERROR_NAMES.has(String(errorName(err)));
 
 /**
  * Elapsed time as `m:ss`.
@@ -31,8 +37,12 @@ export const clock = (ms) =>
  * @returns {'m4a' | 'ogg' | 'webm'}
  */
 export function audioExtension(mimeType) {
-  if (mimeType.includes('mp4')) return 'm4a';
-  if (mimeType.includes('ogg')) return 'ogg';
+  if (mimeType.includes('mp4')) {
+    return 'm4a';
+  }
+  if (mimeType.includes('ogg')) {
+    return 'ogg';
+  }
   return 'webm';
 }
 
@@ -73,8 +83,8 @@ async function attachWhenDone({ status, attachments }, ui, state, done) {
     const name = `voice-note-${attachments.peekNextId()}.${audioExtension(blob.type)}`;
     await attachments.add([new File([blob], name, { type: blob.type })]);
     status.announce('Recording stopped and attached as a voice note.');
-  } catch (err) {
-    status.showError(describeMicError(err));
+  } catch {
+    status.showError(VOICE_SAVE_ERROR);
   } finally {
     state.recording = null;
     ui.setActive(false);
@@ -96,7 +106,7 @@ async function start(deps, ui, state) {
     deps.status.announce('Recording started. Press Record voice note again to stop.');
     state.recording = { stop, attached: attachWhenDone(deps, ui, state, done) };
   } catch (err) {
-    deps.status.showError(describeMicError(err));
+    deps.status.showError(isPermissionError(err) ? describeMicError(err) : VOICE_SAVE_ERROR);
   } finally {
     state.starting = false;
   }
@@ -114,14 +124,19 @@ export function createVoiceNote(deps) {
 
   /** Starts or stops recording; clicks while the permission prompt is open are ignored. */
   function toggle() {
-    if (state.recording) void state.recording.stop();
-    else if (!state.starting) void start(deps, ui, state);
+    if (state.recording) {
+      void state.recording.stop();
+    } else if (!state.starting) {
+      void start(deps, ui, state);
+    }
   }
 
   return {
     /** Stops an active recording and resolves once it is attached (resolves at once when idle). */
     async finish() {
-      if (!state.recording) return;
+      if (!state.recording) {
+        return;
+      }
       const { stop, attached } = state.recording;
       void stop();
       await attached;

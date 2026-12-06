@@ -39,6 +39,7 @@ function restore(storage, max) {
     const saved = JSON.parse(storage?.getItem(STORAGE_KEY) ?? '[]');
     return Array.isArray(saved) ? saved.filter(isEntry).slice(0, max) : [];
   } catch {
+    // Missing or corrupt saved cards: start this tab with an empty list.
     return [];
   }
 }
@@ -56,7 +57,9 @@ function uniqueId(card, now, taken) {
       .replace(/[^\w-]/g, '')
       .slice(0, MAX_BASE_ID_CHARS) || `card-${now.toString(ID_RADIX)}`;
   let id = base;
-  for (let n = FIRST_DUPLICATE_SUFFIX; taken(id); n++) id = `${base}-${n}`;
+  for (let n = FIRST_DUPLICATE_SUFFIX; taken(id); n++) {
+    id = `${base}-${n}`;
+  }
   return id;
 }
 
@@ -66,12 +69,21 @@ function uniqueId(card, now, taken) {
  */
 export function createCardStore(storage, { max = DEFAULT_MAX_CARDS } = {}) {
   let items = restore(storage, max);
+  let persisted = true;
 
   const save = () => {
     try {
-      storage?.setItem(STORAGE_KEY, JSON.stringify(items));
+      if (!storage) {
+        persisted = false;
+        return false;
+      }
+      storage.setItem(STORAGE_KEY, JSON.stringify(items));
+      persisted = true;
+      return true;
     } catch {
       // quota exceeded or storage blocked: keep the in-memory copy only
+      persisted = false;
+      return false;
     }
   };
 
@@ -92,6 +104,7 @@ export function createCardStore(storage, { max = DEFAULT_MAX_CARDS } = {}) {
     get: (id) => items.find((item) => item.id === id) ?? null,
     /** @returns {CardEntry[]} Newest first (a copy). */
     list: () => items.slice(),
+    wasPersisted: () => persisted,
   };
 }
 

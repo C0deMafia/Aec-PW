@@ -58,7 +58,9 @@ const SVG_ATTRIBUTES = Object.freeze({
 export function icon(doc, name) {
   const svg = doc.createElementNS(SVG_NS, 'svg');
   const path = doc.createElementNS(SVG_NS, 'path');
-  for (const [key, value] of Object.entries(SVG_ATTRIBUTES)) svg.setAttribute(key, value);
+  for (const [key, value] of Object.entries(SVG_ATTRIBUTES)) {
+    svg.setAttribute(key, value);
+  }
   path.setAttribute('d', ICONS[name]);
   svg.append(path);
   return svg;

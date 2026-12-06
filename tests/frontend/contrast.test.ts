@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { must } from '../helpers/must.js';
 
 /**
  * WCAG 2.x contrast checks on the design tokens (light theme only): the shared ones in base.css plus
@@ -18,7 +19,7 @@ const APP_CSS = ['base.css', 'app-shell.css', 'app-pages.css', 'app-card.css'].m
 function tokens(block: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const m of block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi)) {
-    out[m[1] as string] = (m[2] as string).toLowerCase();
+    out[must(m[1], 'token name')] = must(m[2], 'token value').toLowerCase();
   }
   return out;
 }
@@ -31,7 +32,14 @@ function rootBlock(css: string): string {
 const theme = { ...tokens(rootBlock(BASE_CSS)), ...tokens(rootBlock(SHELL_CSS)) };
 
 function luminance(hex: string): number {
-  const full = hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex;
+  const full =
+    hex.length === 4
+      ? `#${hex
+          .slice(1)
+          .split('')
+          .map((c) => c + c)
+          .join('')}`
+      : hex;
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = parseInt(full.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -47,7 +55,9 @@ function contrast(a: string, b: string): number {
 
 const get = (key: string): string => {
   const value = theme[key];
-  if (!value) throw new Error(`missing token --${key}`);
+  if (!value) {
+    throw new Error(`missing token --${key}`);
+  }
   return value;
 };
 
@@ -139,15 +149,19 @@ describe('design tokens are defined once', () => {
   /** Names of the custom properties declared in the top-level `:root` block of each stylesheet. */
   const declaredIn = STYLESHEETS.map((file) => ({
     file,
-    names: [...rootBlock(readCss(file)).matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1] as string),
+    names: [...rootBlock(readCss(file)).matchAll(/(--[\w-]+)\s*:/g)].map((m) => must(m[1], 'token name')),
   }));
 
   it('no token is declared by two stylesheets', () => {
     const owners = new Map<string, string[]>();
     for (const { file, names } of declaredIn) {
-      for (const name of names) owners.set(name, [...(owners.get(name) ?? []), file]);
+      for (const name of names) {
+        owners.set(name, [...(owners.get(name) ?? []), file]);
+      }
     }
-    const shared = [...owners].filter(([, files]) => files.length > 1).map(([name, files]) => `${name}: ${files}`);
+    const shared = [...owners]
+      .filter(([, files]) => files.length > 1)
+      .map(([name, files]) => `${name}: ${files.join(', ')}`);
     expect(shared).toEqual([]);
   });
 

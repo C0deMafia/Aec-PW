@@ -18,9 +18,13 @@ function staticHeaders(): Map<string, string> {
   const start = lines.indexOf('/*');
   const headers = new Map<string, string>();
   for (const line of lines.slice(start + 1)) {
-    if (!line.startsWith('  ')) break;
+    if (!line.startsWith('  ')) {
+      break;
+    }
     const [name, ...value] = line.trim().split(':');
-    if (name !== undefined) headers.set(name.toLowerCase(), value.join(':').trim());
+    if (name !== undefined) {
+      headers.set(name.toLowerCase(), value.join(':').trim());
+    }
   }
   return headers;
 }

@@ -34,7 +34,9 @@ const PRIMARY_BUTTON = 0;
 export function matchRoute(path, routes = ROUTES) {
   for (const { name, pattern, title } of routes) {
     const match = pattern.exec(path);
-    if (match) return { name, title, params: match.slice(1), path };
+    if (match) {
+      return { name, title, params: match.slice(1), path };
+    }
   }
   return { ...NOT_FOUND, params: [], path };
 }
@@ -55,15 +57,31 @@ const hasModifier = (event) => event.metaKey || event.ctrlKey || event.shiftKey 
  * @returns {boolean}
  */
 export function isInternalLink(event, anchor, origin) {
-  if (!anchor || event.defaultPrevented || event.button !== PRIMARY_BUTTON) return false;
-  if (hasModifier(event)) return false;
-  if (!anchor.hasAttribute('data-link') || anchor.hasAttribute('download')) return false;
-  if (anchor.target && anchor.target !== '_self') return false;
+  if (!isPrimaryClick(event) || !isEligibleAnchor(anchor)) {
+    return false;
+  }
   try {
     return new URL(anchor.href, origin).origin === origin;
   } catch {
+    // Not a parseable URL: treat it as an external link and let the browser handle it.
     return false;
   }
+}
+
+/** @param {MouseEvent} event */
+function isPrimaryClick(event) {
+  return !event.defaultPrevented && event.button === PRIMARY_BUTTON && !hasModifier(event);
+}
+
+/**
+ * @param {HTMLAnchorElement | null} anchor
+ * @returns {anchor is HTMLAnchorElement}
+ */
+function isEligibleAnchor(anchor) {
+  if (!anchor || !anchor.hasAttribute('data-link') || anchor.hasAttribute('download')) {
+    return false;
+  }
+  return !anchor.target || anchor.target === '_self';
 }
 
 /**
@@ -90,7 +108,9 @@ function show(state, moveFocus) {
   const result = render(state.current) ?? {};
   const title = result.title ?? state.current.title;
   win.document.title = `${title} · ${SITE_NAME}`;
-  if (!moveFocus) return;
+  if (!moveFocus) {
+    return;
+  }
   result.heading?.focus();
   win.scrollTo?.(0, 0);
   announce(`${title} page`);
@@ -124,7 +144,9 @@ export function createRouter({ render, announce = () => undefined, routes = ROUT
   /** @param {MouseEvent} event */
   const onClick = (event) => {
     const anchor = closestOf(event.target, 'a[href]', HTMLAnchorElement);
-    if (!anchor || !isInternalLink(event, anchor, win.location.origin)) return;
+    if (!anchor || !isInternalLink(event, anchor, win.location.origin)) {
+      return;
+    }
     event.preventDefault();
     navigate(state, anchor.getAttribute('href') ?? '/app');
   };

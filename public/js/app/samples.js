@@ -135,7 +135,9 @@ export function drawSampleImage(lines, doc = document) {
     height: SHEET.padding + lines.length * lineHeight,
   });
   const ctx = canvas.getContext('2d');
-  if (!ctx) return Promise.resolve(null);
+  if (!ctx) {
+    return Promise.resolve(null);
+  }
   ctx.fillStyle = COLORS.paper;
   ctx.fillRect(0, 0, width, canvas.height);
   ctx.strokeStyle = COLORS.rule;

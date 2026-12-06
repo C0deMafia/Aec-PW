@@ -52,7 +52,9 @@ export function describeMicError(err) {
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return 'Microphone access was blocked. Allow it in your browser settings, or type the situation instead.';
   }
-  if (name === 'NotFoundError') return 'No microphone was found. Connect one, or type the situation instead.';
+  if (name === 'NotFoundError') {
+    return 'No microphone was found. Connect one, or type the situation instead.';
+  }
   return 'Recording could not start. Please type the situation or upload an audio file.';
 }
 
@@ -71,7 +73,9 @@ function collectAudio(recorder, requestedType, onEnd) {
   const chunks = [];
   return new Promise((resolve, reject) => {
     recorder.ondataavailable = (event) => {
-      if (event.data.size) chunks.push(event.data);
+      if (event.data.size) {
+        chunks.push(event.data);
+      }
     };
     recorder.onstop = () => {
       onEnd();
@@ -121,7 +125,9 @@ export async function startRecording(win, { maxMs = MAX_RECORDING_MS, onTick } =
     releaseMic(stream);
   });
   const stop = () => {
-    if (recorder.state !== 'inactive') recorder.stop();
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
     return done;
   };
   const startedAt = Date.now();

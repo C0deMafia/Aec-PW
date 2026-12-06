@@ -83,7 +83,9 @@ function linkBuilders(e, i) {
   /** @param {{ tel?: unknown, number?: unknown, label?: unknown } | null | undefined} contact @returns {HTMLAnchorElement | null} */
   const callLink = (contact) => {
     const href = safeTel(contact?.tel);
-    if (!href) return null;
+    if (!href) {
+      return null;
+    }
     return e(
       'a',
       { href, class: 'call-btn' },
@@ -98,7 +100,9 @@ function linkBuilders(e, i) {
       const href = safeHttpUrl(source?.url);
       return href ? [{ href, title: str(source?.title) || new URL(href).hostname }] : [];
     });
-    if (!sources.length) return null;
+    if (!sources.length) {
+      return null;
+    }
     return e('ul', { class: 'link-list' }, ...sources.map(({ href, title }) => e('li', {}, extLink(href, title))));
   };
 

@@ -74,7 +74,7 @@ describe('AnalyzeRequestSchema', () => {
     expect(issuesOf({ text: 'a'.repeat(MAX_TEXT_CHARS + 1) })[0]).toMatch(/^text:/);
   });
 
-  it(`rejects more than ${MAX_FILES} files`, () => {
+  it(`rejects more than ${String(MAX_FILES)} files`, () => {
     const files = Array.from({ length: MAX_FILES + 1 }, () => png);
     expect(AnalyzeRequestSchema.safeParse({ files: files.slice(0, MAX_FILES) }).success).toBe(true);
     expect(issuesOf({ files })[0]).toMatch(/^files:/);
@@ -178,7 +178,9 @@ describe('modelOutputJsonSchema', () => {
     const keys = Object.keys(ModelOutputSchema.shape);
     expect(Object.keys(properties).sort()).toEqual([...keys].sort());
     expect((modelOutputJsonSchema.required as string[]).sort()).toEqual([...keys].sort());
-    for (const key of keys) expect(properties[key]?.description).toBeTruthy();
+    for (const key of keys) {
+      expect(properties[key]?.description).toBeTruthy();
+    }
   });
 
   it('constrains enums to the same values as the zod schema', () => {

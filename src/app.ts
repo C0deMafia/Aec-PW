@@ -32,36 +32,20 @@ export interface AppDeps {
 
 /** Max JSON body: 4 files × 5 MB base64-encoded (~6.7 MB each) plus text. */
 const JSON_BODY_LIMIT = '28mb';
+const CLIENT_TIMEOUT_HEADROOM_MS = 10_000;
 
 /** Client-side budget: structuring + live check calls plus network headroom. */
 function requestTimeoutMs(geminiTimeoutMs: number): number {
-  return geminiTimeoutMs * 2 + 10_000;
+  return geminiTimeoutMs * 2 + CLIENT_TIMEOUT_HEADROOM_MS;
 }
 
 /** `public/` next to `src/` (tsx) or `dist/` (compiled); resolved lazily so non-file runtimes never touch it. */
 const defaultPublicDir = (): string => fileURLToPath(new URL('../public', import.meta.url));
 
-/** Express application factory. Pure wiring; no network listeners are opened here. */
-export function createApp(deps: AppDeps): Express {
-  const app = express();
-  app.disable('x-powered-by');
-  app.set('trust proxy', 1);
-
-  app.use(requestId);
-  app.use(securityHeaders());
-  app.use(permissionsPolicy);
-  if (deps.compress ?? true) app.use(compression());
-
-  app.get('/healthz', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ status: 'ok' });
-  });
-
-  const cache = new LruCache<ActionCard>(deps.cacheMaxEntries, deps.cacheTtlMs);
+function createApiRouter(deps: AppDeps, cache: LruCache<ActionCard>): express.Router {
   const api = express.Router();
   const behindCloudflare = deps.behindCloudflare ?? false;
   api.use(apiRateLimiter(deps.rateLimitPerMinute, { behindCloudflare }));
-  // No accounts: the expensive Gemini endpoint gets its own, tighter per-IP budget.
   api.post('/analyze', apiRateLimiter(deps.analyzeRateLimitPerMinute, { behindCloudflare }));
   api.use(express.json({ limit: JSON_BODY_LIMIT }));
   api.use(
@@ -72,9 +56,33 @@ export function createApp(deps: AppDeps): Express {
   );
   api.use(analyzeRouter({ analyzer: deps.analyzer, cache, logger: deps.logger, timeoutMs: deps.geminiTimeoutMs }));
   api.use(notFound);
-  app.use('/api', api);
+  return api;
+}
 
-  if (deps.publicDir !== null) app.use(staticSite(deps.publicDir ?? defaultPublicDir()));
+/** Express application factory. Pure wiring; no network listeners are opened here. */
+export function createApp(deps: AppDeps): Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use(requestId);
+  app.use(securityHeaders());
+  app.use(permissionsPolicy);
+  if (deps.compress ?? true) {
+    app.use(compression());
+  }
+
+  app.get('/healthz', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status: 'ok' });
+  });
+
+  const cache = new LruCache<ActionCard>(deps.cacheMaxEntries, deps.cacheTtlMs);
+  app.use('/api', createApiRouter(deps, cache));
+
+  if (deps.publicDir !== null) {
+    app.use(staticSite(deps.publicDir ?? defaultPublicDir()));
+  }
   app.use(notFound);
   app.use(errorHandler(deps.logger));
   return app;

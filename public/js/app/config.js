@@ -3,7 +3,7 @@
 import { isRecord } from '../safe.js';
 
 /**
- * @typedef {import('../types.js').AppConfig} AppConfig
+ * @typedef {import('../types.js').PublicConfig} AppConfig
  * @typedef {import('../types.js').Country} Country
  * @typedef {import('../types.js').Language} Language
  * @typedef {import('../types.js').Limits} Limits
@@ -17,7 +17,7 @@ import { isRecord } from '../safe.js';
  */
 export const FALLBACK_COUNTRY = Object.freeze({ code: 'IN', name: 'India', emergency: '112', contacts: [] });
 
-const MEBIBYTE = 1024 * 1024;
+const MAX_DEFAULT_FILE_BYTES = 5_242_880;
 
 /**
  * Limits until the server's arrive. No file type is accepted before then: the server owns that list.
@@ -26,7 +26,7 @@ const MEBIBYTE = 1024 * 1024;
 const DEFAULT_LIMITS = Object.freeze({
   maxTextChars: 10_000,
   maxFiles: 4,
-  maxFileBytes: 5 * MEBIBYTE,
+  maxFileBytes: MAX_DEFAULT_FILE_BYTES,
   allowedMimeTypes: [],
 });
 

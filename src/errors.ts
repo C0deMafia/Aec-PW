@@ -11,6 +11,7 @@ export const ErrorCode = {
   INTERNAL: { status: 500, message: 'Something went wrong. Please retry.' },
 } as const;
 
+/** Name of an ErrorCode entry. */
 export type ErrorCodeName = keyof typeof ErrorCode;
 
 /** Application error carrying an HTTP status and a safe, user-facing message. */
@@ -33,6 +34,7 @@ export interface ErrorEnvelope {
   error: { code: ErrorCodeName; message: string; requestId: string; details?: readonly string[] };
 }
 
+/** Builds the API error body; includes details only when there are any. */
 export function toEnvelope(err: AppError, requestId: string): ErrorEnvelope {
   return {
     error: {
@@ -46,7 +48,9 @@ export function toEnvelope(err: AppError, requestId: string): ErrorEnvelope {
 
 /** HTTP status carried by an SDK or body-parser error, if any. */
 export function httpStatusOf(err: unknown): number | undefined {
-  if (typeof err !== 'object' || err === null) return undefined;
+  if (typeof err !== 'object' || err === null) {
+    return undefined;
+  }
   const status = (err as { status?: unknown }).status;
   return typeof status === 'number' ? status : undefined;
 }

@@ -26,7 +26,9 @@ const URGENT_SEVERITIES: ReadonlySet<Severity> = new Set(['critical', 'high']);
 export function mentionsEmergencyCall(action: ModelAction, country: CountryCode): boolean {
   const text = action.instruction;
   const callVerb = CALL_VERB_RE.test(text) || LOCAL_CALL_RE.test(text);
-  if (!callVerb || NEGATED_RE.test(text)) return false;
+  if (!callVerb || NEGATED_RE.test(text)) {
+    return false;
+  }
   const numberHit = Array.from(allowedNumbers(country)).some((n) => new RegExp(`(^|\\D)${n}(\\D|$)`).test(text));
   return numberHit || EMERGENCY_SERVICE_RE.test(text) || LOCAL_SERVICE_RE.test(text);
 }
@@ -72,6 +74,7 @@ export function escalationText(
   return (ESCALATION_TEXT[language] ?? ENGLISH_ESCALATION)(number, label);
 }
 
+/** Inputs to applyCriticalEscalation. */
 export interface EscalationInput {
   actions: readonly VerifiedAction[];
   severity: Severity;

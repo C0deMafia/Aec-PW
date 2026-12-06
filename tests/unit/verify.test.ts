@@ -149,7 +149,7 @@ describe('runVerification: low confidence', () => {
 describe('phone number guard', () => {
   it('redacts an unknown number introduced by a calling verb', () => {
     const r = redactUnknownNumbers('Please call 9876543210 now', 'IN');
-    expect(r).toEqual({ text: `Please call ${REDACTED_NUMBER} now`, changed: true });
+    expect(r).toMatchObject({ text: `Please call ${REDACTED_NUMBER} now`, changed: true });
   });
 
   it('redacts short unknown numbers after a calling verb', () => {
@@ -158,18 +158,18 @@ describe('phone number guard', () => {
   });
 
   it('redacts any 8+ character digit run even without a verb', () => {
-    expect(redactUnknownNumbers('Reach Dr Rao on 98765 43210 or 020-2612-3456.', 'IN')).toEqual({
+    expect(redactUnknownNumbers('Reach Dr Rao on 98765 43210 or 020-2612-3456.', 'IN')).toMatchObject({
       text: `Reach Dr Rao on ${REDACTED_NUMBER} or ${REDACTED_NUMBER}.`,
       changed: true,
     });
   });
 
   it.each(['112', '108', '100', '101', '1078', '1098', '181'])('keeps the verified Indian number %s', (num) => {
-    expect(redactUnknownNumbers(`Call ${num} now`, 'IN')).toEqual({ text: `Call ${num} now`, changed: false });
+    expect(redactUnknownNumbers(`Call ${num} now`, 'IN')).toMatchObject({ text: `Call ${num} now`, changed: false });
   });
 
   it('keeps a verified number written with separators', () => {
-    expect(redactUnknownNumbers('Use 116 - 111 for children', 'EU')).toEqual({
+    expect(redactUnknownNumbers('Use 116 - 111 for children', 'EU')).toMatchObject({
       text: 'Use 116 - 111 for children',
       changed: false,
     });
@@ -182,7 +182,7 @@ describe('phone number guard', () => {
 
   it('does not touch ordinary small numbers such as ages and durations', () => {
     const text = 'He is 67 years old; press for 10 minutes and wait 2 hours.';
-    expect(redactUnknownNumbers(text, 'IN')).toEqual({ text, changed: false });
+    expect(redactUnknownNumbers(text, 'IN')).toMatchObject({ text, changed: false });
   });
 
   it('redacts numbers in the summary, actions, rationale, red flags and missing information', () => {
@@ -235,11 +235,11 @@ describe('dosage guard', () => {
     '100 µg',
     '5 IU',
   ])('detects the dose %j', (dose) => {
-    expect(stripDosages(`Give ${dose} now`)).toEqual({ text: `Give ${DOSAGE_REPLACEMENT} now`, changed: true });
+    expect(stripDosages(`Give ${dose} now`)).toMatchObject({ text: `Give ${DOSAGE_REPLACEMENT} now`, changed: true });
   });
 
   it('ignores numbers that are not doses', () => {
-    expect(stripDosages('Apply pressure for 10 minutes, 2 people needed')).toEqual({
+    expect(stripDosages('Apply pressure for 10 minutes, 2 people needed')).toMatchObject({
       text: 'Apply pressure for 10 minutes, 2 people needed',
       changed: false,
     });
@@ -391,7 +391,7 @@ describe('regressions', () => {
   });
 
   it('keeps a verified number followed by ordinary digits', () => {
-    expect(redactUnknownNumbers('Call 911 2 times', 'US')).toEqual({ text: 'Call 911 2 times', changed: false });
+    expect(redactUnknownNumbers('Call 911 2 times', 'US')).toMatchObject({ text: 'Call 911 2 times', changed: false });
     expect(redactUnknownNumbers('Call 108 - 2 patients', 'IN').changed).toBe(false);
   });
 

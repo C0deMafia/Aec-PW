@@ -48,8 +48,14 @@ export default {
     if (isWorkspacePath(request.method, url.pathname)) {
       return env.ASSETS.fetch(new Request(new URL('/app', url), request));
     }
-    const limited = await checkEdgeLimits(request, { perClient: env.ANALYZE_PER_CLIENT, global: env.ANALYZE_GLOBAL });
-    if (limited !== null) return limited;
+    const limited = await checkEdgeLimits(
+      request,
+      { perClient: env.ANALYZE_PER_CLIENT, global: env.ANALYZE_GLOBAL },
+      createLogger(),
+    );
+    if (limited !== null) {
+      return limited;
+    }
     port ??= start();
     return handleAsNodeRequest(port, request, env, ctx);
   },

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AnalyzeRequestSchema, type ActionCard } from '../../src/domain/schema.js';
 import { AppError } from '../../src/errors.js';
 import { silentLogger } from '../../src/logger.js';
@@ -32,12 +32,14 @@ const deps = (analyzer: FakeAnalyzer | undefined, overrides: Partial<AnalyzeDeps
 };
 
 const request = (body: unknown) => AnalyzeRequestSchema.parse(body);
+/** A rejection reason that is deliberately not an Error (the code under test must cope with it). */ const nonError =
+  (): Error => new Map() as unknown as Error;
 
 describe('assertFilesMatchTypes', () => {
   it('accepts files whose bytes match their type', () => {
-    expect(() =>
-      assertFilesMatchTypes(request({ files: [{ name: 'a.png', mimeType: 'image/png', data: PNG_B64 }] })),
-    ).not.toThrow();
+    expect(() => {
+      assertFilesMatchTypes(request({ files: [{ name: 'a.png', mimeType: 'image/png', data: PNG_B64 }] }));
+    }).not.toThrow();
   });
 
   it('lists every mismatched file in the error details', () => {
@@ -80,7 +82,8 @@ describe('analyzeIntake', () => {
     const failed = await Promise.allSettled([analyzeIntake(body, 'first', d), analyzeIntake(body, 'second', d)]);
     expect(failed.map((result) => result.status)).toEqual(['rejected', 'rejected']);
     expect(analyzer.structureCalls).toHaveLength(1);
-    analyzer.structure = fakeAnalyzer().structure;
+    const fresh = fakeAnalyzer();
+    analyzer.structure = (parts, signal) => fresh.structure(parts, signal);
     expect((await analyzeIntake(body, 'third', d)).card.meta.requestId).toBe('third');
   });
 
@@ -154,7 +157,7 @@ describe('analyzeIntake', () => {
     expect(hit.cached).toBe(true);
   });
 
-  it(`retries invalid output up to ${MAX_ATTEMPTS} times`, async () => {
+  it(`retries invalid output up to ${String(MAX_ATTEMPTS)} times`, async () => {
     const analyzer = fakeAnalyzer({ kind: 'invalidThenValid' });
     const { card } = await analyzeIntake(request({ text: SAMPLE_TEXT }), 'r', deps(analyzer));
     expect(analyzer.structureCalls).toHaveLength(2);
@@ -179,7 +182,7 @@ describe('analyzeIntake', () => {
 
   it('maps a non-Error rejection to the retryable AI_UPSTREAM_ERROR', async () => {
     const analyzer = fakeAnalyzer();
-    analyzer.structure = () => Promise.reject(new Map());
+    analyzer.structure = () => Promise.reject(nonError());
     await expect(analyzeIntake(request({ text: SAMPLE_TEXT }), 'r', deps(analyzer))).rejects.toMatchObject({
       code: 'AI_UPSTREAM_ERROR',
     });
@@ -201,20 +204,25 @@ describe('analyzeIntake', () => {
     });
   });
 
-  it('aborts the Gemini call when the client disconnects', async () => {
+  it('keeps shared analysis running when one caller disconnects', async () => {
     const analyzer = fakeAnalyzer();
-    let seen: AbortSignal | undefined;
-    analyzer.structure = (_parts, signal) => {
-      seen = signal;
-      return new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    let resolveStructure: ((output: unknown) => void) | undefined;
+    analyzer.structure = () =>
+      new Promise((resolve) => {
+        resolveStructure = resolve;
       });
-    };
     const client = new AbortController();
-    const pending = analyzeIntake(request({ text: SAMPLE_TEXT }), 'r', deps(analyzer), client.signal);
+    const body = request({ text: SAMPLE_TEXT });
+    const disconnected = analyzeIntake(body, 'first', deps(analyzer), client.signal);
+    const stillWaiting = analyzeIntake(body, 'second', deps(analyzer));
+    await vi.waitFor(() => {
+      expect(resolveStructure).toBeDefined();
+    });
     client.abort();
-    await expect(pending).rejects.toMatchObject({ code: 'AI_TIMEOUT' });
-    expect(seen?.aborted).toBe(true);
+    await expect(disconnected).rejects.toMatchObject({ code: 'AI_TIMEOUT' });
+    resolveStructure?.(validModelOutput());
+    await expect(stillWaiting).resolves.toMatchObject({ card: { meta: { requestId: 'second' } }, cached: false });
+    expect(analyzer.structureCalls).toHaveLength(0);
   });
 
   it('describes the place with coarse coordinates only', () => {
@@ -226,7 +234,7 @@ describe('analyzeIntake', () => {
 
   it('degrades to status "error" when the live check rejects with a non-Error', async () => {
     const analyzer = fakeAnalyzer({ kind: 'returns', output: validModelOutput({ domain: 'natural_disaster' }) });
-    analyzer.liveCheck = () => Promise.reject(new Map());
+    analyzer.liveCheck = () => Promise.reject(nonError());
     const { card } = await analyzeIntake(request({ text: SAMPLE_TEXT, liveCheck: true }), 'r', deps(analyzer));
     expect(card.liveCheck.status).toBe('error');
   });
@@ -235,12 +243,19 @@ describe('analyzeIntake', () => {
     const fact = { label: 'Warning', value: 'Flood', evidence: 'Flood', confidence: 0.9 };
     const analyzer = fakeAnalyzer({
       kind: 'returns',
-      output: validModelOutput({ domain: 'natural_disaster', summary: 'Flood alert', facts: Array(8).fill(fact) }),
+      output: validModelOutput({
+        domain: 'natural_disaster',
+        summary: 'Flood alert',
+        facts: Array.from({ length: 8 }, () => fact),
+      }),
     });
     await analyzeIntake(request({ text: SAMPLE_TEXT, liveCheck: true, country: 'GB' }), 'r', deps(analyzer));
     expect(analyzer.liveCheckCalls).toHaveLength(1);
     expect(analyzer.liveCheckCalls[0]?.countryName).toBe('United Kingdom');
-    expect(analyzer.liveCheckCalls[0]?.claims).toEqual(['Flood alert', ...Array(5).fill('Warning: Flood')]);
+    expect(analyzer.liveCheckCalls[0]?.claims).toEqual([
+      'Flood alert',
+      ...Array.from({ length: 5 }, () => 'Warning: Flood'),
+    ]);
   });
 
   it('only trusts sourceText evidence when files were attached', async () => {

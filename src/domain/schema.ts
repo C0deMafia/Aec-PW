@@ -7,8 +7,19 @@ import { COUNTRY_CODES } from './contacts.js';
 /* ------------------------------------------------------------------ */
 
 export const MAX_TEXT_CHARS = 10_000;
-export const MAX_FILES = 4;
-export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const REQUEST_LIMITS = {
+  files: 4,
+  fileBytes: 5_242_880,
+  fileNameChars: 120,
+  base64MinimumChars: 4,
+  fileBytesPerMegabyte: 1_048_576,
+  latitudeDegrees: 90,
+  longitudeDegrees: 180,
+} as const;
+const BASE64_BYTES_PER_GROUP = 3;
+const BASE64_CHARACTERS_PER_GROUP = 4;
+export const MAX_FILES = REQUEST_LIMITS.files;
+export const MAX_FILE_BYTES = REQUEST_LIMITS.fileBytes;
 
 export const ALLOWED_MIME_TYPES = [
   'image/jpeg',
@@ -22,30 +33,42 @@ export const ALLOWED_MIME_TYPES = [
   'audio/wav',
 ] as const;
 
+/** Union of the accepted Intake file MIME types. */
 export type AllowedMimeType = (typeof ALLOWED_MIME_TYPES)[number];
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /** Decoded byte length of a base64 string without allocating a buffer. */
 export function base64DecodedBytes(b64: string): number {
-  const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
-  return Math.floor((b64.length * 3) / 4) - padding;
+  const padding = base64Padding(b64);
+  return Math.floor((b64.length * BASE64_BYTES_PER_GROUP) / BASE64_CHARACTERS_PER_GROUP) - padding;
 }
+
+const base64Padding = (value: string): number => {
+  if (value.endsWith('==')) {
+    return 2;
+  }
+  if (value.endsWith('=')) {
+    return 1;
+  }
+  return 0;
+};
 
 export const IntakeFileSchema = z
   .object({
-    name: z.string().trim().max(120).default('upload'),
+    name: z.string().trim().max(REQUEST_LIMITS.fileNameChars).default('upload'),
     mimeType: z.enum(ALLOWED_MIME_TYPES),
     data: z
       .string()
-      .min(4)
-      .regex(BASE64_RE, 'must be base64')
+      .min(REQUEST_LIMITS.base64MinimumChars)
+      .regex(BASE64_RE, { error: 'must be base64' })
       .refine((d) => base64DecodedBytes(d) <= MAX_FILE_BYTES, {
-        message: `file exceeds ${MAX_FILE_BYTES / (1024 * 1024)} MB`,
+        error: `file exceeds ${String(MAX_FILE_BYTES / REQUEST_LIMITS.fileBytesPerMegabyte)} MB`,
       }),
   })
   .strict();
 
+/** One validated, base64-encoded Intake file. */
 export type IntakeFile = z.infer<typeof IntakeFileSchema>;
 
 export const AnalyzeRequestSchema = z
@@ -55,17 +78,21 @@ export const AnalyzeRequestSchema = z
     language: z.enum(LANGUAGE_CODES).default('en'),
     country: z.enum(COUNTRY_CODES).default('IN'),
     location: z
-      .object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) })
+      .object({
+        lat: z.number().min(-REQUEST_LIMITS.latitudeDegrees).max(REQUEST_LIMITS.latitudeDegrees),
+        lng: z.number().min(-REQUEST_LIMITS.longitudeDegrees).max(REQUEST_LIMITS.longitudeDegrees),
+      })
       .strict()
       .optional(),
     liveCheck: z.boolean().default(false),
   })
   .strict()
   .refine((r) => (r.text !== undefined && r.text.length > 0) || r.files.length > 0, {
-    message: 'Provide text or at least one file',
+    error: 'Provide text or at least one file',
     path: ['text'],
   });
 
+/** Validated body of POST /api/analyze. */
 export type AnalyzeRequest = z.infer<typeof AnalyzeRequestSchema>;
 
 /* ------------------------------------------------------------------ */
@@ -84,8 +111,12 @@ const DOMAINS = [
 ] as const;
 
 export const SEVERITIES = ['critical', 'high', 'moderate', 'low'] as const;
-const ACTORS = ['caller', 'bystander', 'caregiver', 'authority'] as const;
-const TIMEFRAMES = ['immediately', 'within_1_hour', 'today', 'ongoing'] as const;
+export const ACTORS = ['caller', 'bystander', 'caregiver', 'authority'] as const;
+export const TIMEFRAMES = ['immediately', 'within_1_hour', 'today', 'ongoing'] as const;
+/** Who should perform an action. */
+export type Actor = (typeof ACTORS)[number];
+/** When an action must happen. */
+export type Timeframe = (typeof TIMEFRAMES)[number];
 export const SERVICES = [
   'general_emergency',
   'ambulance',
@@ -109,8 +140,20 @@ export const OUTPUT_LIMITS = {
   detectedLanguageChars: 60,
 } as const;
 
+/** Typed metadata attached to every generated Action Card. */
+export interface CardMeta {
+  requestId: string;
+  model: string;
+  cached: boolean;
+  latencyMs: number;
+  outputLanguage: string;
+}
+
+/** Situation category chosen by the model. */
 export type Domain = (typeof DOMAINS)[number];
+/** Urgency level, most urgent first. */
 export type Severity = (typeof SEVERITIES)[number];
+/** Emergency service id; numbers come only from the verified directory. */
 export type Service = (typeof SERVICES)[number];
 
 const ModelFactSchema = z.object({
@@ -118,7 +161,9 @@ const ModelFactSchema = z.object({
   value: z.string().min(1).describe('Normalized value of the fact in the output language.'),
   evidence: z
     .string()
-    .describe('Exact verbatim quote (3-120 chars) copied from the intake or sourceText that supports this fact.'),
+    .describe(
+      `Exact verbatim quote (3-${String(OUTPUT_LIMITS.evidenceChars)} chars) copied from the intake or sourceText that supports this fact.`,
+    ),
   confidence: z.number().min(0).max(1).describe('Confidence 0..1 that the fact is correct.'),
 });
 
@@ -142,20 +187,25 @@ export const ModelOutputSchema = z.object({
   domain: z.enum(DOMAINS).describe('Best matching situation category.'),
   severity: z.enum(SEVERITIES).describe('critical = life threatening now; high = urgent within hours; moderate; low.'),
   summary: z.string().min(1).describe('2-3 sentence plain-language summary in the output language.'),
-  facts: z.array(ModelFactSchema).describe(`Up to ${OUTPUT_LIMITS.facts} key structured facts.`),
+  facts: z.array(ModelFactSchema).describe(`Up to ${String(OUTPUT_LIMITS.facts)} key structured facts.`),
   actions: z
     .array(ModelActionSchema)
     .min(1)
-    .describe(`Up to ${OUTPUT_LIMITS.actions} actions ordered by priority, most urgent first.`),
-  redFlags: z.array(z.string()).describe(`Up to ${OUTPUT_LIMITS.redFlags} warning signs that require escalation.`),
+    .describe(`Up to ${String(OUTPUT_LIMITS.actions)} actions ordered by priority, most urgent first.`),
+  redFlags: z
+    .array(z.string())
+    .describe(`Up to ${String(OUTPUT_LIMITS.redFlags)} warning signs that require escalation.`),
   missingInformation: z
     .array(z.string())
-    .describe(`Up to ${OUTPUT_LIMITS.missingInformation} questions whose answers would change the plan.`),
+    .describe(`Up to ${String(OUTPUT_LIMITS.missingInformation)} questions whose answers would change the plan.`),
   services: z.array(z.enum(SERVICES)).describe('Emergency services relevant to this situation.'),
 });
 
+/** Validated Gemini structured response. */
 export type ModelOutput = z.infer<typeof ModelOutputSchema>;
+/** One fact extracted by the model, with its evidence quote. */
 export type ModelFact = z.infer<typeof ModelFactSchema>;
+/** One action proposed by the model. */
 export type ModelAction = z.infer<typeof ModelActionSchema>;
 
 /**
@@ -173,14 +223,18 @@ export const modelOutputJsonSchema: Record<string, unknown> = (() => {
 /* ------------------------------------------------------------------ */
 
 export type FactStatus = 'grounded' | 'transcribed' | 'unverified';
+/** Outcome of one verification check. */
 export type CheckStatus = 'pass' | 'warn' | 'fail';
+/** Edit the Verification Engine made to an action. */
 export type ActionFlag = 'dosage_removed' | 'number_redacted' | 'escalation_added';
 
+/** Model fact plus where its evidence was found and whether a person must confirm it. */
 export interface VerifiedFact extends ModelFact {
   status: FactStatus;
   needsReview: boolean;
 }
 
+/** Model action plus the guard edits applied to it. */
 export interface VerifiedAction extends ModelAction {
   flags: ActionFlag[];
 }
@@ -197,18 +251,21 @@ export type CheckId =
   | 'prompt_injection'
   | 'live_check';
 
+/** Result of one deterministic verification check. */
 export interface VerificationCheck {
   id: CheckId;
   status: CheckStatus;
   message: string;
 }
 
+/** Overall verification status, grounding score and per-check results. */
 export interface VerificationReport {
   status: 'verified' | 'needs_review';
   groundingScore: number;
   checks: VerificationCheck[];
 }
 
+/** Verified emergency contact with a ready-to-dial tel: URI. */
 export interface EmergencyContact {
   service: Service;
   label: string;
@@ -216,24 +273,29 @@ export interface EmergencyContact {
   tel: string;
 }
 
+/** Outcome of the optional Google Search live check. */
 export type LiveCheckStatus = 'corroborated' | 'contradicted' | 'inconclusive' | 'skipped' | 'error';
 
+/** Web source returned by Google Search grounding. */
 export interface LiveCheckSource {
   title: string;
   url: string;
 }
 
+/** Live check status, explanation and sources. */
 export interface LiveCheckResult {
   status: LiveCheckStatus;
   note: string;
   sources: LiveCheckSource[];
 }
 
+/** Google Maps search link for nearby services. */
 export interface MapsLink {
   label: string;
   url: string;
 }
 
+/** The API response: a structured, verified Action Card. */
 export interface ActionCard {
   domain: Domain;
   severity: Severity;
@@ -250,5 +312,5 @@ export interface ActionCard {
   smsText: string;
   mapsLinks: MapsLink[];
   disclaimer: string;
-  meta: { requestId: string; model: string; cached: boolean; latencyMs: number; outputLanguage: string };
+  meta: CardMeta;
 }

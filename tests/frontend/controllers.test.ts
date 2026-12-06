@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { must } from '../helpers/must.js';
 import { listCountries } from '../../src/domain/contacts.js';
 import { ALLOWED_MIME_TYPES } from '../../src/domain/schema.js';
 import { createAttachments } from '../../public/js/app/attachments.js';
@@ -27,10 +28,10 @@ function loadApp() {
 }
 
 const fakeStatus = () => ({ announce: vi.fn(), showError: vi.fn(), setFieldError: vi.fn() });
-const byId = (id: string) => document.getElementById(id) as HTMLElement;
+const byId = (id: string) => must(document.getElementById(id), `#${id}`);
 
 /** A window with only what the card page uses; no speechSynthesis, so Read aloud is unavailable. */
-function fakeWindow(clipboard = { writeText: vi.fn(async () => undefined) }) {
+function fakeWindow(clipboard = { writeText: vi.fn(() => Promise.resolve()) }) {
   return {
     navigator: { clipboard },
     print: vi.fn(),
@@ -44,7 +45,9 @@ describe('createCardPage', () => {
   beforeEach(() => {
     listeners = new AbortController();
   });
-  afterEach(() => listeners.abort());
+  afterEach(() => {
+    listeners.abort();
+  });
 
   function setup(cards: Card[] = []) {
     const els = loadApp();
@@ -84,11 +87,13 @@ describe('createCardPage', () => {
     page.render(ids[0]);
 
     byId('copy-btn').click();
-    await vi.waitFor(() => expect(status.announce).toHaveBeenCalledWith('SMS text copied to the clipboard.'));
+    await vi.waitFor(() => {
+      expect(status.announce).toHaveBeenCalledWith('SMS text copied to the clipboard.');
+    });
     expect(win.navigator.clipboard.writeText).toHaveBeenCalledWith('');
 
     byId('download-btn').click();
-    const link = download.mock.instances[0] as unknown as HTMLAnchorElement;
+    const link = download.mock.instances[0] as HTMLAnchorElement;
     expect(link.download).toBe('action-card-lifebridge.json');
     expect(win.setTimeout).toHaveBeenCalledWith(expect.any(Function), 1000);
     expect(status.announce).toHaveBeenLastCalledWith('Action Card downloaded as JSON.');
@@ -186,7 +191,9 @@ describe('createAttachments', () => {
   beforeEach(() => {
     listeners = new AbortController();
   });
-  afterEach(() => listeners.abort());
+  afterEach(() => {
+    listeners.abort();
+  });
 
   function setup() {
     const els = loadApp();
@@ -218,9 +225,7 @@ describe('createAttachments', () => {
   it('attaches an image as it is when the browser cannot decode it', async () => {
     vi.stubGlobal(
       'createImageBitmap',
-      vi.fn(async () => {
-        throw new Error('decode failed');
-      }),
+      vi.fn(() => Promise.reject(new Error('decode failed'))),
     );
     const { status, attachments } = setup();
     await attachments.add([new File(['png'], 'photo.png', { type: 'image/png' })]);
@@ -238,7 +243,7 @@ describe('createAttachments', () => {
       new File(['svg'], 'bad.svg', { type: 'image/svg+xml' }),
       new File(['x'.repeat(LIMITS.maxFileBytes + 1)], 'large.png', { type: 'image/png' }),
       new File([], 'empty.png', { type: 'image/png' }),
-      ...Array.from({ length: LIMITS.maxFiles }, (_, i) => pdf(`${i}.pdf`)),
+      ...Array.from({ length: LIMITS.maxFiles }, (_, i) => pdf(`${String(i)}.pdf`)),
       new File(['png'], 'excess.png', { type: 'image/png' }),
     ]);
     expect(attachments.count()).toBe(LIMITS.maxFiles);
@@ -251,15 +256,15 @@ describe('createAttachments', () => {
   it('checks prepared image sizes again before attaching', async () => {
     vi.stubGlobal(
       'createImageBitmap',
-      vi.fn(async () => ({ width: 2000, height: 2000, close: vi.fn() })),
+      vi.fn(() => Promise.resolve({ width: 2000, height: 2000, close: vi.fn() })),
     );
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       fillRect: vi.fn(),
       drawImage: vi.fn(),
     } as unknown as CanvasRenderingContext2D);
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
-      callback(new Blob(['x'.repeat(LIMITS.maxFileBytes + 1)], { type: 'image/jpeg' })),
-    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+      callback(new Blob(['x'.repeat(LIMITS.maxFileBytes + 1)], { type: 'image/jpeg' }));
+    });
     const { attachments, status } = setup();
     await attachments.add([new File(['png'], 'photo.png', { type: 'image/png' })]);
     expect(attachments.count()).toBe(0);
@@ -271,7 +276,9 @@ describe('createAttachments', () => {
     const { els, attachments } = setup();
     Object.defineProperty(els.fileInput, 'files', { value: null, configurable: true });
     els.fileInput.dispatchEvent(new Event('change'));
-    await vi.waitFor(() => expect(els.fileInput.value).toBe(''));
+    await vi.waitFor(() => {
+      expect(els.fileInput.value).toBe('');
+    });
     expect(attachments.count()).toBe(0);
   });
 });

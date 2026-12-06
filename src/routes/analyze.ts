@@ -3,6 +3,8 @@ import { AnalyzeRequestSchema } from '../domain/schema.js';
 import { AppError } from '../errors.js';
 import { analyzeIntake, type AnalyzeDeps } from '../services/analyze.js';
 
+const MAX_VALIDATION_DETAILS = 10;
+
 /** `POST /api/analyze` — validates the Intake and returns a verified Action Card. */
 export function analyzeRouter(deps: AnalyzeDeps): Router {
   const router = Router();
@@ -13,14 +15,16 @@ export function analyzeRouter(deps: AnalyzeDeps): Router {
       throw new AppError(
         'VALIDATION_ERROR',
         undefined,
-        parsed.error.issues.slice(0, 10).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`),
+        parsed.error.issues.slice(0, MAX_VALIDATION_DETAILS).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`),
       );
     }
 
-    // Stop paying for Gemini work as soon as the browser gives up or navigates away.
+    // This caller stops waiting on disconnect; shared model work remains available to other callers.
     const disconnected = new AbortController();
     res.on('close', () => {
-      if (!res.writableEnded) disconnected.abort();
+      if (!res.writableEnded) {
+        disconnected.abort();
+      }
     });
 
     const { card, cached } = await analyzeIntake(parsed.data, req.requestId, deps, disconnected.signal);

@@ -8,8 +8,10 @@ import type { EmergencyContact, Service } from './schema.js';
  * the server resolves them here. Review this data when adding a country.
  */
 export const COUNTRY_CODES = ['IN', 'US', 'GB', 'EU', 'AU'] as const;
+/** Country whose verified emergency directory applies. */
 export type CountryCode = (typeof COUNTRY_CODES)[number];
 
+/** One country's verified emergency numbers. */
 export interface CountryInfo {
   readonly code: CountryCode;
   readonly name: string;
@@ -68,7 +70,9 @@ export function resolveContacts(country: CountryCode, services: readonly Service
   const contacts: EmergencyContact[] = [];
   for (const service of ordered) {
     const number = numberFor(country, service);
-    if (seenNumbers.has(number)) continue;
+    if (seenNumbers.has(number)) {
+      continue;
+    }
     seenNumbers.add(number);
     contacts.push({ service, label: SERVICE_LABELS[service], number, tel: `tel:${number}` });
   }

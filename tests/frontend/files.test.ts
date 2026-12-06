@@ -76,7 +76,7 @@ describe('validateFiles', () => {
   });
 
   it('enforces the file count across existing attachments', () => {
-    const files = [1, 2, 3].map((n) => fakeFile(`p${n}.jpg`, 'image/jpeg', 100));
+    const files = [1, 2, 3].map((n) => fakeFile(`p${String(n)}.jpg`, 'image/jpeg', 100));
     const { accepted, errors } = validateFiles(files, LIMITS.maxFiles - 1, LIMITS);
     expect(accepted).toHaveLength(1);
     expect(errors).toHaveLength(2);
@@ -134,14 +134,16 @@ describe('file encoding and downscaling helpers', () => {
     const close = vi.fn();
     vi.stubGlobal(
       'createImageBitmap',
-      vi.fn(async () => ({ width: 4000, height: 3000, close })),
+      vi.fn(() => Promise.resolve({ width: 4000, height: 3000, close })),
     );
     const drawImage = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       fillRect: vi.fn(),
       drawImage,
     } as unknown as CanvasRenderingContext2D);
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => cb(new Blob(['jpg'], { type })));
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => {
+      cb(new Blob(['jpg'], { type }));
+    });
     const out = await downscaleImage(fakeFile('photo.png', 'image/png', 3 * MB), document);
     expect(out.name).toBe('photo.jpg');
     expect(out.type).toBe('image/jpeg');
@@ -151,7 +153,7 @@ describe('file encoding and downscaling helpers', () => {
     const small = fakeFile('small.png', 'image/png', 1000);
     vi.stubGlobal(
       'createImageBitmap',
-      vi.fn(async () => ({ width: 100, height: 100, close })),
+      vi.fn(() => Promise.resolve({ width: 100, height: 100, close })),
     );
     await expect(downscaleImage(small, document)).resolves.toBe(small);
     vi.unstubAllGlobals();
@@ -161,7 +163,7 @@ describe('file encoding and downscaling helpers', () => {
     const close = vi.fn();
     vi.stubGlobal(
       'createImageBitmap',
-      vi.fn(async () => ({ width: 4000, height: 3000, close })),
+      vi.fn(() => Promise.resolve({ width: 4000, height: 3000, close })),
     );
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const photo = fakeFile('photo.png', 'image/png', 3 * MB);
@@ -209,7 +211,9 @@ describe('SAMPLES', () => {
     const fillText = vi.fn();
     const ctx = new Proxy({ fillText }, { get: (t, key) => (key === 'fillText' ? t.fillText : vi.fn()) });
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => cb(new Blob(['png'], { type })));
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => {
+      cb(new Blob(['png'], { type }));
+    });
     const blob = await drawSampleImage(['Rx', 'Allergy: Sulfa']);
     expect(blob?.type).toBe('image/png');
     expect(fillText).toHaveBeenCalledWith('Allergy: Sulfa', 0, 0);

@@ -9,7 +9,7 @@ import { lookup } from '../safe.js';
 /** @typedef {import('../types.js').Limits} Limits */
 
 /** Images over either bound are re-encoded as JPEG before upload. */
-const DOWNSCALE = Object.freeze({ maxEdge: 1600, maxBytes: 1.5 * 1024 * 1024, quality: 0.85 });
+const DOWNSCALE = Object.freeze({ maxEdge: 1600, maxBytes: 1_572_864, quality: 0.85 });
 /** The server keeps at most this many characters of a file name. */
 const MAX_FILE_NAME_CHARS = 120;
 const BYTE_UNITS = Object.freeze(['B', 'KB', 'MB', 'GB']);
@@ -51,7 +51,9 @@ export function normalizeMimeType(type, allowed) {
  * @returns {string}
  */
 export function formatBytes(bytes) {
-  if (!(bytes >= KILO)) return `${Math.max(0, Math.round(bytes) || 0)} B`;
+  if (!(bytes >= KILO)) {
+    return `${Math.max(0, Math.round(bytes) || 0)} B`;
+  }
   const unit = Math.min(BYTE_UNITS.length - 1, Math.floor(Math.log(bytes) / Math.log(KILO)));
   return `${Number((bytes / KILO ** unit).toFixed(1))} ${BYTE_UNITS[unit]}`;
 }
@@ -65,12 +67,18 @@ export function formatBytes(bytes) {
  * @returns {string}
  */
 function fileProblem(file, mimeType, count, limits) {
-  if (count >= limits.maxFiles) return `you can attach up to ${limits.maxFiles} files`;
-  if (!mimeType) return 'unsupported type. Use JPEG, PNG, WEBP, PDF or audio';
+  if (count >= limits.maxFiles) {
+    return `you can attach up to ${limits.maxFiles} files`;
+  }
+  if (!mimeType) {
+    return 'unsupported type. Use JPEG, PNG, WEBP, PDF or audio';
+  }
   if (file.size > limits.maxFileBytes) {
     return `${formatBytes(file.size)} is over the ${formatBytes(limits.maxFileBytes)} limit`;
   }
-  if (file.size === 0) return 'the file is empty';
+  if (file.size === 0) {
+    return 'the file is empty';
+  }
   return '';
 }
 
@@ -89,8 +97,11 @@ export function validateFiles(files, existingCount, limits) {
   for (const file of Array.from(files)) {
     const mimeType = normalizeMimeType(file.type, limits.allowedMimeTypes);
     const problem = fileProblem(file, mimeType, existingCount + accepted.length, limits);
-    if (problem || !mimeType) errors.push(`${file.name}: ${problem}.`);
-    else accepted.push({ file, mimeType });
+    if (problem || !mimeType) {
+      errors.push(`${file.name}: ${problem}.`);
+    } else {
+      accepted.push({ file, mimeType });
+    }
   }
   return { accepted, errors };
 }
@@ -148,7 +159,9 @@ export function scaledSize(width, height, maxEdge = DOWNSCALE.maxEdge) {
 function encodeJpeg(bitmap, { width, height }, doc) {
   const canvas = Object.assign(doc.createElement('canvas'), { width, height });
   const ctx = canvas.getContext('2d');
-  if (!ctx) return Promise.resolve(null);
+  if (!ctx) {
+    return Promise.resolve(null);
+  }
   ctx.fillStyle = JPEG_BACKGROUND;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, width, height);
@@ -163,10 +176,14 @@ function encodeJpeg(bitmap, { width, height }, doc) {
  * @returns {Promise<File>}
  */
 export async function downscaleImage(file, doc) {
-  if (!file.type.startsWith('image/') || typeof createImageBitmap !== 'function') return file;
+  if (!file.type.startsWith('image/') || typeof createImageBitmap !== 'function') {
+    return file;
+  }
   const bitmap = await createImageBitmap(file);
   try {
-    if (!shouldDownscale(bitmap.width, bitmap.height, file.size)) return file;
+    if (!shouldDownscale(bitmap.width, bitmap.height, file.size)) {
+      return file;
+    }
     const blob = await encodeJpeg(bitmap, scaledSize(bitmap.width, bitmap.height), doc);
     return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }) : file;
   } finally {

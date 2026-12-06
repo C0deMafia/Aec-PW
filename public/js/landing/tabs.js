@@ -32,7 +32,9 @@ const wrap = (index, length) => ((index % length) + length) % length;
  */
 function restartProgress(tab) {
   const bar = tab?.querySelector('.tab-progress');
-  if (!(bar instanceof HTMLElement)) return;
+  if (!(bar instanceof HTMLElement)) {
+    return;
+  }
   bar.classList.remove('is-running');
   void bar.offsetWidth; // force a reflow so the animation starts again
   bar.classList.add('is-running');
@@ -46,9 +48,15 @@ function restartProgress(tab) {
  * @returns {number | null}
  */
 function targetIndex(key, current, count) {
-  if (key === 'ArrowRight' || key === 'ArrowLeft') return current + STEP_KEYS[key];
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
+  if (key === 'ArrowRight' || key === 'ArrowLeft') {
+    return current + STEP_KEYS[key];
+  }
+  if (key === 'Home') {
+    return 0;
+  }
+  if (key === 'End') {
+    return count - 1;
+  }
   return null;
 }
 
@@ -78,7 +86,9 @@ const running = (state) => state.playing && state.holds.size === 0;
  * @param {TabsState} state
  */
 function bankElapsed(state) {
-  if (running(state)) state.remaining = Math.max(0, state.remaining - (Date.now() - state.startedAt));
+  if (running(state)) {
+    state.remaining = Math.max(0, state.remaining - (Date.now() - state.startedAt));
+  }
 }
 
 /**
@@ -95,7 +105,9 @@ function arm(state) {
     toggle.setAttribute('aria-label', label);
     toggle.setAttribute('title', label);
   }
-  if (!running(state)) return;
+  if (!running(state)) {
+    return;
+  }
   state.startedAt = Date.now();
   state.timer = win.setTimeout(() => select(state, state.index + 1), state.remaining);
 }
@@ -110,10 +122,14 @@ function renderSelection({ tabs, panels, scenes, index }) {
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
     const panel = panels[i];
-    if (panel) panel.hidden = !active;
+    if (panel) {
+      panel.hidden = !active;
+    }
   });
   const key = tabs[index]?.dataset.key;
-  for (const scene of scenes) scene.classList.toggle('is-active', scene.dataset.sceneKey === key);
+  for (const scene of scenes) {
+    scene.classList.toggle('is-active', scene.dataset.sceneKey === key);
+  }
 }
 
 /**
@@ -126,7 +142,9 @@ function select(state, next, { focus = false } = {}) {
   state.index = wrap(next, state.tabs.length);
   renderSelection(state);
   const tab = state.tabs[state.index];
-  if (focus) tab?.focus();
+  if (focus) {
+    tab?.focus();
+  }
   state.remaining = state.interval;
   restartProgress(tab);
   arm(state);
@@ -138,7 +156,9 @@ function select(state, next, { focus = false } = {}) {
  * @param {string} reason
  */
 function hold(state, reason) {
-  if (state.holds.has(reason)) return;
+  if (state.holds.has(reason)) {
+    return;
+  }
   bankElapsed(state);
   state.holds.add(reason);
   arm(state);
@@ -149,7 +169,9 @@ function hold(state, reason) {
  * @param {string} reason
  */
 function release(state, reason) {
-  if (state.holds.delete(reason)) arm(state);
+  if (state.holds.delete(reason)) {
+    arm(state);
+  }
 }
 
 /**
@@ -159,7 +181,9 @@ function release(state, reason) {
  * @param {boolean} value
  */
 function setPlaying(state, value) {
-  if (value === state.playing && state.holds.size === 0) return;
+  if (value === state.playing && state.holds.size === 0) {
+    return;
+  }
   bankElapsed(state);
   state.playing = value;
   state.holds.clear();
@@ -177,7 +201,9 @@ function bindTabs(state, signal) {
   const onKeydown = (event) => {
     const current = tabs.findIndex((tab) => tab === event.currentTarget);
     const next = targetIndex(event.key, current, tabs.length);
-    if (next === null) return;
+    if (next === null) {
+      return;
+    }
     event.preventDefault();
     select(state, next, { focus: true });
   };
@@ -189,14 +215,18 @@ function bindTabs(state, signal) {
   root.addEventListener(
     'focusin',
     (event) => {
-      if (event.target !== toggle) hold(state, 'focus');
+      if (event.target !== toggle) {
+        hold(state, 'focus');
+      }
     },
     { signal },
   );
   root.addEventListener(
     'focusout',
     (event) => {
-      if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) release(state, 'focus');
+      if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) {
+        release(state, 'focus');
+      }
     },
     { signal },
   );
@@ -238,7 +268,9 @@ function createState(root, tabs, { interval, reducedMotion, onChange, win }) {
  */
 export function initTabs(root, { interval = DEFAULT_INTERVAL, reducedMotion = false, onChange, win = window } = {}) {
   const tabs = queryAll(root, '[role="tab"]');
-  if (tabs.length === 0) return null;
+  if (tabs.length === 0) {
+    return null;
+  }
   const state = createState(root, tabs, { interval, reducedMotion, onChange, win });
   const listeners = new AbortController();
   root.style.setProperty('--tab-interval', `${interval}ms`);
@@ -251,7 +283,9 @@ export function initTabs(root, { interval = DEFAULT_INTERVAL, reducedMotion = fa
     /** @param {string} key Selects the tab with this `data-key`, if any. */
     show(key) {
       const i = tabs.findIndex((tab) => tab.dataset.key === key);
-      if (i >= 0) select(state, i);
+      if (i >= 0) {
+        select(state, i);
+      }
     },
     play: () => setPlaying(state, true),
     pause: () => setPlaying(state, false),

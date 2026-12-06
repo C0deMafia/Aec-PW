@@ -56,7 +56,9 @@ function profile({ e, i }, { key, tone, title, sub, avatar, banner }, ...body) {
 /** @param {Builders} b @param {EmergencyContact} contact @returns {HTMLLIElement | null} Null unless the tel value is a plain number. */
 function telRow({ e, i }, contact) {
   const href = safeTel(contact?.tel);
-  if (!href) return null;
+  if (!href) {
+    return null;
+  }
   return e(
     'li',
     {},
@@ -133,7 +135,9 @@ function contactsSection(b, card) {
   const rows = list(card.contacts)
     .map((contact) => telRow(b, contact))
     .filter((row) => row !== null);
-  if (!rows.length) return null;
+  if (!rows.length) {
+    return null;
+  }
   return b.e(
     'div',
     { class: 'pc-section' },
@@ -145,7 +149,9 @@ function contactsSection(b, card) {
 /** @param {Builders} b @param {ActionCard} card */
 function liveSection(b, card) {
   const status = liveBadge(card.liveCheck?.status);
-  if (!status) return null;
+  if (!status) {
+    return null;
+  }
   return b.e(
     'div',
     { class: 'pc-section' },

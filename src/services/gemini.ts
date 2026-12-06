@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { modelOutputJsonSchema, type LiveCheckResult, type LiveCheckSource } from '../domain/schema.js';
 import { truncate } from '../domain/text.js';
 import { httpStatusOf } from '../errors.js';
+import type { Logger } from '../logger.js';
 import { buildLiveCheckPrompt, SYSTEM_INSTRUCTION, type GeminiPart } from './prompt.js';
 
 /**
@@ -18,8 +19,8 @@ export interface GeminiAnalyzer {
 
 /** Thrown when Gemini returns text that is not valid JSON. */
 export class ModelOutputError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'ModelOutputError';
   }
 }
@@ -27,8 +28,8 @@ export class ModelOutputError extends Error {
 export const MAX_OUTPUT_TOKENS = 8192;
 /**
  * Models that accept `thinkingBudget: 0`. Turning thinking off keeps a lite
- * model at ~3 s instead of ~40 s of dynamic thinking. Newer lite models reject
- * a zero budget and are already fast with their default, so they get no config.
+ * model without dynamic thinking. Newer lite models reject a zero budget and
+ * get no thinking configuration.
  */
 const ZERO_THINKING_MODELS = /^gemini-(2\.5|3\.1)-/;
 
@@ -46,11 +47,14 @@ interface GroundingChunkLike {
 
 /** Keeps only http(s) URLs so the UI can never receive a `javascript:` link. */
 export function safeHttpUrl(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined;
+  if (raw === undefined) {
+    return undefined;
+  }
   try {
     const url = new URL(raw);
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : undefined;
   } catch {
+    // Not a parseable URL: never offer it as a source link.
     return undefined;
   }
 }
@@ -60,16 +64,29 @@ const MAX_NOTE_CHARS = 400;
 /** Maximum length of a source title. */
 const MAX_SOURCE_TITLE_CHARS = 120;
 
+/** The source for one grounding chunk, or undefined when it has no usable http(s) URL. */
+function sourceOf(chunk: GroundingChunkLike): LiveCheckSource | undefined {
+  const url = safeHttpUrl(chunk.web?.uri);
+  if (url === undefined) {
+    return undefined;
+  }
+  return { title: truncate(chunk.web?.title ?? new URL(url).hostname, MAX_SOURCE_TITLE_CHARS), url };
+}
+
 /** De-duplicated http(s) sources from grounding metadata, at most {@link MAX_SOURCES}. */
 function groundingSources(chunks: readonly GroundingChunkLike[] | undefined): LiveCheckSource[] {
   const sources: LiveCheckSource[] = [];
   const seen = new Set<string>();
   for (const chunk of chunks ?? []) {
-    const url = safeHttpUrl(chunk.web?.uri);
-    if (url === undefined || seen.has(url)) continue;
-    seen.add(url);
-    sources.push({ title: truncate(chunk.web?.title ?? new URL(url).hostname, MAX_SOURCE_TITLE_CHARS), url });
-    if (sources.length >= MAX_SOURCES) break;
+    const source = sourceOf(chunk);
+    if (source === undefined || seen.has(source.url)) {
+      continue;
+    }
+    seen.add(source.url);
+    sources.push(source);
+    if (sources.length >= MAX_SOURCES) {
+      break;
+    }
   }
   return sources;
 }
@@ -90,20 +107,26 @@ export function parseLiveCheck(
 
 /** Parses the structured call text into JSON, tolerating a stray Markdown fence. */
 export function parseModelJson(text: string | undefined): unknown {
-  if (text === undefined || text.trim().length === 0) throw new ModelOutputError('Empty model response');
+  if (text === undefined || text.trim().length === 0) {
+    throw new ModelOutputError('Empty model response');
+  }
   const cleaned = text
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '');
   try {
     return JSON.parse(cleaned) as unknown;
-  } catch {
-    throw new ModelOutputError('Model response was not valid JSON');
+  } catch (err) {
+    if (err instanceof ModelOutputError) {
+      throw err;
+    }
+    throw new ModelOutputError('Model response was not valid JSON', { cause: err });
   }
 }
 
 /** Gemini answers with these statuses when a model is overloaded or rate limited; another model may still work. */
-const FAILOVER_STATUSES: ReadonlySet<number> = new Set([429, 500, 503]);
+const FAILOVER_STATUS_CODES = { tooManyRequests: 429, internalError: 500, unavailable: 503 } as const;
+const FAILOVER_STATUSES: ReadonlySet<number> = new Set(Object.values(FAILOVER_STATUS_CODES));
 
 /** True when an SDK error means "try the next model" rather than "the request itself is wrong". */
 export function isFailoverError(err: unknown): boolean {
@@ -112,38 +135,84 @@ export function isFailoverError(err: unknown): boolean {
 }
 
 /**
+ * Every model but the last gets its own deadline, so one stuck in a slow queue
+ * hands over to the next instead of consuming the whole request budget.
+ */
+function attemptSignalFor(signal: AbortSignal, isLast: boolean, attemptTimeoutMs: number | undefined): AbortSignal {
+  return attemptTimeoutMs === undefined || isLast
+    ? signal
+    : AbortSignal.any([signal, AbortSignal.timeout(attemptTimeoutMs)]);
+}
+
+/** Logs a failed attempt and rethrows it unless the next model may still succeed. */
+function handleAttemptError(
+  err: unknown,
+  model: string,
+  signal: AbortSignal,
+  attemptSignal: AbortSignal,
+  logger: Logger | undefined,
+): void {
+  if (signal.aborted) {
+    throw err;
+  }
+  const stalled = attemptSignal !== signal && attemptSignal.aborted;
+  logger?.warn('Gemini model failover', { model, status: httpStatusOf(err), stalled });
+  if (!stalled && !isFailoverError(err)) {
+    throw err;
+  }
+}
+
+/**
  * Calls `fn` with each model in order, moving to the next one only when the
- * current model is overloaded (429/5xx) and the request has not been aborted.
+ * current model returns HTTP 429, 500 or 503 and the request has not been aborted.
  */
 export async function withModelFailover<T>(
   models: readonly string[],
   signal: AbortSignal,
   fn: (model: string, attemptSignal: AbortSignal) => Promise<T>,
   attemptTimeoutMs?: number,
+  logger?: Logger,
 ): Promise<T> {
   let lastError: unknown = new Error('No Gemini model configured');
   for (const [i, model] of models.entries()) {
-    // Every model but the last gets its own deadline, so one stuck in a slow queue
-    // hands over to the next instead of consuming the whole request budget.
-    const isLast = i === models.length - 1;
-    const attemptSignal =
-      attemptTimeoutMs === undefined || isLast
-        ? signal
-        : AbortSignal.any([signal, AbortSignal.timeout(attemptTimeoutMs)]);
+    const attemptSignal = attemptSignalFor(signal, i === models.length - 1, attemptTimeoutMs);
     try {
       return await fn(model, attemptSignal);
     } catch (err) {
       lastError = err;
-      if (signal.aborted) throw err;
-      const stalled = attemptSignal !== signal && attemptSignal.aborted;
-      if (!stalled && !isFailoverError(err)) throw err;
+      handleAttemptError(err, model, signal, attemptSignal, logger);
     }
   }
   throw lastError;
 }
 
-/** Per-model deadline before failing over to the next model (lite models normally answer in ~3 s). */
+/** Per-model deadline before failing over to the next model. */
 export const ATTEMPT_TIMEOUT_MS = 12_000;
+
+/** Generation config for the structured (JSON) call. */
+const structureConfig = (model: string, signal: AbortSignal) => ({
+  systemInstruction: SYSTEM_INSTRUCTION,
+  responseMimeType: 'application/json',
+  responseJsonSchema: modelOutputJsonSchema,
+  temperature: 0.2,
+  // Bounded cost and latency: no thinking where supported, capped output (sourceText can be long).
+  maxOutputTokens: MAX_OUTPUT_TOKENS,
+  ...thinkingConfigFor(model),
+  abortSignal: signal,
+});
+
+/** Generation config for the Google Search grounded call. */
+const liveCheckConfig = (model: string, signal: AbortSignal) => ({
+  tools: [{ googleSearch: {} }],
+  temperature: 0,
+  maxOutputTokens: 1024,
+  ...thinkingConfigFor(model),
+  abortSignal: signal,
+});
+
+/** `preferred` first (when given), then the remaining models in their original order. */
+const withPreferred = (models: readonly string[], preferred: string | undefined): readonly string[] =>
+  preferred === undefined ? models : [preferred, ...models.filter((m) => m !== preferred)];
 
 /**
  * Production implementation backed by the Google Gen AI SDK (Gemini API).
@@ -155,34 +224,13 @@ export function createGeminiAnalyzer(options: {
   fallbackModels?: readonly string[];
   /** Model tried first for Google Search grounding (free-tier grounding quota differs per model). */
   liveCheckModel?: string;
+  logger?: Logger;
 }): GeminiAnalyzer {
   // v1beta exposes systemInstruction, JSON-schema output and Google Search grounding for every key type.
   const ai = new GoogleGenAI({ apiKey: options.apiKey, apiVersion: 'v1beta' });
   const model = options.model;
   const models = [model, ...(options.fallbackModels ?? []).filter((m) => m !== model)];
-  const liveModels =
-    options.liveCheckModel === undefined
-      ? models
-      : [options.liveCheckModel, ...models.filter((m) => m !== options.liveCheckModel)];
-
-  const structureConfig = (model: string, signal: AbortSignal) => ({
-    systemInstruction: SYSTEM_INSTRUCTION,
-    responseMimeType: 'application/json',
-    responseJsonSchema: modelOutputJsonSchema,
-    temperature: 0.2,
-    // Bounded cost and latency: no thinking where supported, capped output (sourceText can be long).
-    maxOutputTokens: MAX_OUTPUT_TOKENS,
-    ...thinkingConfigFor(model),
-    abortSignal: signal,
-  });
-
-  const liveCheckConfig = (model: string, signal: AbortSignal) => ({
-    tools: [{ googleSearch: {} }],
-    temperature: 0,
-    maxOutputTokens: 1024,
-    ...thinkingConfigFor(model),
-    abortSignal: signal,
-  });
+  const liveModels = withPreferred(models, options.liveCheckModel);
 
   return {
     model,
@@ -197,6 +245,7 @@ export function createGeminiAnalyzer(options: {
             config: structureConfig(candidate, attemptSignal),
           }),
         ATTEMPT_TIMEOUT_MS,
+        options.logger,
       );
       return parseModelJson(response.text);
     },
@@ -212,6 +261,7 @@ export function createGeminiAnalyzer(options: {
             config: liveCheckConfig(candidate, attemptSignal),
           }),
         ATTEMPT_TIMEOUT_MS,
+        options.logger,
       );
       return parseLiveCheck(response.text, response.candidates?.[0]?.groundingMetadata?.groundingChunks);
     },

@@ -20,15 +20,21 @@ const spellDigits = (number) => str(number).split('').join(' ');
 export function buildPlainText(card) {
   const lines = [`${formatDomain(card.domain)}. Severity: ${severityLabel(card.severity)}.`, str(card.summary)];
   const contacts = list(card.contacts).map((contact) => `${str(contact.label)}: ${spellDigits(contact.number)}`);
-  if (contacts.length) lines.push(`Emergency contacts. ${contacts.join('. ')}.`);
+  if (contacts.length) {
+    lines.push(`Emergency contacts. ${contacts.join('. ')}.`);
+  }
   const actions = list(card.actions);
   if (actions.length) {
     lines.push('What to do now.', ...actions.map((action, n) => `Step ${n + 1}. ${str(action.instruction)}`));
   }
   const redFlags = list(card.redFlags);
-  if (redFlags.length) lines.push(`Red flags. ${redFlags.join('. ')}`);
+  if (redFlags.length) {
+    lines.push(`Red flags. ${redFlags.join('. ')}`);
+  }
   const missing = list(card.missingInformation);
-  if (missing.length) lines.push(`Missing information. ${missing.join(' ')}`);
+  if (missing.length) {
+    lines.push(`Missing information. ${missing.join(' ')}`);
+  }
   lines.push(str(card.disclaimer));
   return lines.filter((line) => line.trim()).join('\n');
 }

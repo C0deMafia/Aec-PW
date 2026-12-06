@@ -20,7 +20,7 @@ import { createVoiceNote } from './app/voice.js';
 import { renderSampleGrid, renderSuggestions } from './render/sampleCards.js';
 
 /**
- * @typedef {import('./types.js').AppConfig} AppConfig
+ * @typedef {import('./types.js').PublicConfig} AppConfig
  * @typedef {import('./app/elements.js').Elements} Elements
  * @typedef {import('./app/store.js').CardStore} CardStore
  * @typedef {import('./app/status.js').Status} Status
@@ -45,6 +45,7 @@ function openSessionStorage(win) {
   try {
     return win.sessionStorage;
   } catch {
+    // Storage blocked (private mode, policy): cards stay in memory for this tab.
     return null;
   }
 }
@@ -84,12 +85,19 @@ function createIntake({ els, doc, win, store, status, settings, sidebar, router,
     voice,
     config,
     showComposer: () => {
-      if (router.current.name !== 'new') router.navigate(COMPOSER_PATH);
+      if (router.current.name !== 'new') {
+        router.navigate(COMPOSER_PATH);
+      }
     },
     onCreated: (card) => {
       const id = store.add(card);
+      if (!store.wasPersisted()) {
+        status.announce('Card kept for this page only; it will be lost on reload. Download it to keep it.');
+      }
       sidebar.renderRecent();
-      if (router.current.name === 'new') router.navigate(`/app/cards/${id}`);
+      if (router.current.name === 'new') {
+        router.navigate(`/app/cards/${id}`);
+      }
     },
   });
   return { attachments, voice, composer };
@@ -112,12 +120,16 @@ function renderSamples(els, doc) {
  * @param {(config: AppConfig) => void} apply
  */
 async function loadConfig(status, apply) {
+  let config;
   try {
-    const config = await fetchConfig();
-    apply(config);
-    if (!config.aiAvailable) status.announce(AI_OFF_MESSAGE);
+    config = await fetchConfig();
   } catch {
     status.announce(CONFIG_FAILED_MESSAGE);
+    return;
+  }
+  apply(config);
+  if (!config.aiAvailable) {
+    status.announce(AI_OFF_MESSAGE);
   }
 }
 

@@ -4,8 +4,10 @@ import { resolve } from 'node:path';
 import axe from 'axe-core';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { initLanding, syncNav } from '../../public/js/landing.js';
-import { heroHeight, heroProgress, initHero, initReveal } from '../../public/js/landing/hero.js';
+import { must } from '../helpers/must.js';
+import { $, loadLanding } from './landingHelpers.js';
+import { syncNav } from '../../public/js/landing.js';
+import { heroHeight, heroProgress } from '../../public/js/landing/hero.js';
 import { DEFAULT_INTERVAL, initTabs } from '../../public/js/landing/tabs.js';
 import type { TabsController } from '../../public/js/landing/tabs.js';
 
@@ -19,18 +21,6 @@ const AXE_OPTIONS: axe.RunOptions = {
   resultTypes: ['violations'],
 };
 
-/** Replaces the global document's body with the landing page body. */
-function loadLanding(): void {
-  const parsed = new DOMParser().parseFromString(LANDING_HTML, 'text/html');
-  document.documentElement.className = '';
-  document.body.innerHTML = parsed.body.innerHTML;
-}
-
-const $ = <T extends Element = HTMLElement>(selector: string): T => {
-  const el = document.querySelector<T>(selector);
-  if (!el) throw new Error(`missing ${selector}`);
-  return el;
-};
 const tabs = (): HTMLButtonElement[] => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
 const selectedKeys = (): (string | undefined)[] =>
   tabs()
@@ -102,8 +92,8 @@ describe('landing page markup', () => {
   it('links calls to action to the workspace and credits nothing it is not', () => {
     const { document: doc } = new JSDOM(LANDING_HTML).window;
     expect(doc.querySelector('.hero-cta')?.getAttribute('href')).toBe('/app');
-    expect(doc.querySelector('.topbar-cta')?.textContent?.trim()).toBe('Open workspace');
-    expect(doc.querySelector('.badge')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Powered by Gemini');
+    expect(doc.querySelector('.topbar-cta')?.textContent.trim()).toBe('Open workspace');
+    expect(doc.querySelector('.badge')?.textContent.replace(/\s+/g, ' ').trim()).toBe('Powered by Gemini');
     expect(doc.querySelector('a[href="https://github.com/Dronzer2code/PW-aec"]')).not.toBeNull();
     expect(doc.querySelector('.footer')?.textContent).toMatch(/not a substitute for emergency services/);
     expect(doc.querySelectorAll('.preview[aria-hidden="true"], .feature-visual[aria-hidden="true"]')).toHaveLength(2);
@@ -172,7 +162,7 @@ describe('initTabs', () => {
     expect(visiblePanels()).toEqual(['panel-voice']);
     expect(activeScene()).toBe('voice');
     expect(controller?.key).toBe('voice');
-    expect(root().style.getPropertyValue('--tab-interval')).toBe(`${DEFAULT_INTERVAL}ms`);
+    expect(root().style.getPropertyValue('--tab-interval')).toBe(`${String(DEFAULT_INTERVAL)}ms`);
   });
 
   it('switches tabs on click and reports the change', () => {
@@ -189,18 +179,20 @@ describe('initTabs', () => {
   it('supports Arrow, Home and End keys with wrap-around and moves focus', () => {
     controller = initTabs(root(), { reducedMotion: true });
     const [first] = tabs();
-    if (!first) throw new Error('no tabs');
+    if (!first) {
+      throw new Error('no tabs');
+    }
     first.focus();
     expect(key(first, 'ArrowLeft')).toBe(false); // default prevented
     expect(selectedKeys()).toEqual(['live']);
     expect(document.activeElement).toBe(tabs()[3]);
-    key(document.activeElement as Element, 'ArrowRight');
+    key(must(document.activeElement, 'active element'), 'ArrowRight');
     expect(selectedKeys()).toEqual(['voice']);
-    key(document.activeElement as Element, 'End');
+    key(must(document.activeElement, 'active element'), 'End');
     expect(selectedKeys()).toEqual(['live']);
-    key(document.activeElement as Element, 'Home');
+    key(must(document.activeElement, 'active element'), 'Home');
     expect(selectedKeys()).toEqual(['voice']);
-    expect(key(document.activeElement as Element, 'Enter')).toBe(true); // ignored keys are not prevented
+    expect(key(must(document.activeElement, 'active element'), 'Enter')).toBe(true); // ignored keys are not prevented
     expect(selectedKeys()).toEqual(['voice']);
   });
 
@@ -331,236 +323,5 @@ describe('initTabs', () => {
     c?.select(1);
     expect(c?.key).toBe('b');
     c?.destroy();
-  });
-});
-
-interface FakeWin {
-  scrollY: number;
-  listeners: Record<string, (() => void) | undefined>;
-  frames: (() => void)[];
-  addEventListener(type: string, fn: () => void): void;
-  removeEventListener(type: string): void;
-  requestAnimationFrame(fn: () => void): number;
-  cancelAnimationFrame(id: number): void;
-  getComputedStyle(el: Element): { getPropertyValue(name: string): string };
-  setTimeout(fn: () => void, ms: number): number;
-  clearTimeout(id: number): void;
-  flush(): void;
-}
-
-function fakeWindow(vars: Record<string, string> = { '--band': ' 28px', '--hero-min': ' 264px' }): FakeWin {
-  const win: FakeWin = {
-    scrollY: 0,
-    listeners: {},
-    frames: [],
-    addEventListener(type, fn) {
-      win.listeners[type] = fn;
-    },
-    removeEventListener(type) {
-      win.listeners[type] = undefined;
-    },
-    requestAnimationFrame(fn) {
-      win.frames.push(fn);
-      return win.frames.length;
-    },
-    cancelAnimationFrame: vi.fn(),
-    getComputedStyle: () => ({ getPropertyValue: (name: string) => vars[name] ?? '' }),
-    // Delegate to the (possibly faked) global timers, looked up at call time.
-    setTimeout: (fn, ms) => Number(setTimeout(fn, ms)),
-    clearTimeout: (id) => clearTimeout(id),
-    flush() {
-      win.frames.splice(0).forEach((fn) => fn());
-    },
-  };
-  return win;
-}
-
-function setSlotHeight(slot: HTMLElement, value: number): void {
-  Object.defineProperty(slot, 'offsetHeight', { configurable: true, get: () => value });
-}
-
-describe('initHero', () => {
-  beforeEach(loadLanding);
-
-  it('is disabled under reduced motion or without a hero', () => {
-    expect(initHero($('[data-hero-slot]'), { reducedMotion: true })).toBeNull();
-    expect(initHero(document.createElement('div'))).toBeNull();
-  });
-
-  it('shrinks the hero with scroll and swaps to the condensed banner', () => {
-    const slot = $('[data-hero-slot]');
-    const hero = $('.hero');
-    setSlotHeight(slot, 788);
-    const win = fakeWindow();
-    const onCondense = vi.fn();
-    const ctrl = initHero(slot, { win: win as unknown as Window & typeof globalThis, onCondense });
-    expect(hero.style.height).toBe('760px');
-    expect(ctrl?.condensed).toBe(false);
-
-    win.scrollY = 100;
-    win.listeners.scroll?.();
-    win.listeners.scroll?.(); // coalesced into one frame
-    expect(win.frames).toHaveLength(1);
-    win.flush();
-    expect(hero.style.height).toBe('660px');
-    expect(slot.style.getPropertyValue('--hero-progress')).toBe('0.202');
-
-    win.scrollY = 400;
-    win.listeners.scroll?.();
-    win.flush();
-    expect(ctrl?.condensed).toBe(true);
-    expect(slot.classList.contains('is-condensed')).toBe(true);
-    expect(onCondense).toHaveBeenLastCalledWith(true);
-
-    win.scrollY = 0;
-    ctrl?.update();
-    expect(slot.classList.contains('is-condensed')).toBe(false);
-    expect(onCondense).toHaveBeenLastCalledWith(false);
-
-    setSlotHeight(slot, 628);
-    win.listeners.resize?.();
-    expect(hero.style.height).toBe('600px');
-
-    ctrl?.destroy();
-    expect(hero.style.height).toBe('');
-    expect(win.listeners.scroll).toBeUndefined();
-  });
-
-  it('leaves the height alone when layout is unavailable', () => {
-    const win = fakeWindow({});
-    const ctrl = initHero($('[data-hero-slot]'), { win: win as unknown as Window });
-    expect($('.hero').style.height).toBe('');
-    expect(ctrl?.condensed).toBe(false);
-    ctrl?.destroy();
-  });
-});
-
-describe('initReveal', () => {
-  it('reveals immediately without IntersectionObserver or with reduced motion', () => {
-    const a = document.createElement('div');
-    const b = document.createElement('div');
-    expect(initReveal([a], { win: {} as unknown as Window & typeof globalThis })).toBeNull();
-    expect(initReveal([b], { reducedMotion: true })).toBeNull();
-    expect(a.classList.contains('is-visible') && b.classList.contains('is-visible')).toBe(true);
-  });
-
-  it('reveals each element once it intersects', () => {
-    let callback: (entries: { isIntersecting: boolean; target: Element }[]) => void = () => {};
-    const observe = vi.fn();
-    const unobserve = vi.fn();
-    class FakeIO {
-      constructor(cb: typeof callback) {
-        callback = cb;
-      }
-      observe = observe;
-      unobserve = unobserve;
-    }
-    const el = document.createElement('div');
-    const other = document.createElement('div');
-    initReveal([el, other], { win: { IntersectionObserver: FakeIO } as unknown as Window & typeof globalThis });
-    expect(observe).toHaveBeenCalledTimes(2);
-    callback([
-      { isIntersecting: false, target: other },
-      { isIntersecting: true, target: el },
-    ]);
-    expect(el.classList.contains('is-visible')).toBe(true);
-    expect(other.classList.contains('is-visible')).toBe(false);
-    expect(unobserve).toHaveBeenCalledWith(el);
-  });
-});
-
-describe('initLanding', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    loadLanding();
-  });
-  afterEach(() => vi.useRealTimers());
-
-  const stubMatchMedia = (reduce: boolean) =>
-    vi.fn((query: string) => ({ matches: reduce && query.includes('reduce') })) as unknown as typeof window.matchMedia;
-
-  it('wires tabs, hero, nav links, reveals and canvases', () => {
-    const stop = vi.fn();
-    const mount = vi.fn(() => stop);
-    const slot = $('[data-hero-slot]');
-    setSlotHeight(slot, 788);
-    const win = Object.assign(fakeWindow(), { matchMedia: stubMatchMedia(false) });
-    const page = initLanding(document, win as unknown as Window & typeof globalThis, { mount });
-
-    expect(document.documentElement.classList.contains('js')).toBe(true);
-    expect(page.reducedMotion).toBe(false);
-    expect(page.tabs?.playing).toBe(true);
-    expect(mount.mock.calls.map((call: unknown[]) => (call[1] as { scene: string }).scene)).toEqual([
-      'sky',
-      'hill',
-      'sky',
-      'rock',
-    ]);
-    expect(
-      Array.from(document.querySelectorAll('[data-reveal]')).every((el) => el.classList.contains('is-visible')),
-    ).toBe(true);
-
-    // Nav icon links select the matching feature tab.
-    $('a[data-tab="live"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(page.tabs?.key).toBe('live');
-    $('[data-nav-root]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(page.tabs?.key).toBe('live');
-
-    // Condensing highlights the active tab in the nav; expanding restores Overview.
-    const current = () => document.querySelector('[data-nav-root] [aria-current="true"]')?.getAttribute('data-nav');
-    expect(current()).toBe('overview');
-    win.scrollY = 496;
-    page.hero?.update();
-    expect(current()).toBe('live');
-    page.tabs?.show('photos');
-    expect(current()).toBe('photos');
-    win.scrollY = 0;
-    page.hero?.update();
-    expect(current()).toBe('overview');
-
-    page.destroy();
-    expect(stop).toHaveBeenCalledTimes(4);
-  });
-
-  it('respects prefers-reduced-motion via matchMedia', () => {
-    const win = Object.assign(fakeWindow(), { matchMedia: stubMatchMedia(true) });
-    const page = initLanding(document, win as unknown as Window & typeof globalThis, { mount: () => () => {} });
-    expect(page.reducedMotion).toBe(true);
-    expect(page.hero).toBeNull();
-    expect(page.tabs?.playing).toBe(false);
-    vi.advanceTimersByTime(DEFAULT_INTERVAL * 3);
-    expect(page.tabs?.key).toBe('voice');
-    page.destroy();
-  });
-
-  it('condenses the hero on a page without a nav', () => {
-    $('[data-nav-root]').remove();
-    setSlotHeight($('[data-hero-slot]'), 788);
-    const win = Object.assign(fakeWindow(), { matchMedia: stubMatchMedia(false) });
-    const page = initLanding(document, win as unknown as Window & typeof globalThis, { mount: () => () => {} });
-    win.scrollY = 496;
-    page.hero?.update();
-    expect(page.hero?.condensed).toBe(true);
-    page.destroy();
-  });
-
-  it('copes with an empty document and no matchMedia', () => {
-    document.body.innerHTML = '';
-    const page = initLanding(document, {} as unknown as Window & typeof globalThis, { mount: () => () => {} });
-    expect(page.tabs).toBeNull();
-    expect(page.hero).toBeNull();
-    page.destroy();
-  });
-
-  it('auto-initialises on DOMContentLoaded only while the document is still loading', async () => {
-    document.body.innerHTML = '';
-    document.documentElement.className = '';
-    const state = vi.spyOn(document, 'readyState', 'get').mockReturnValue('interactive');
-    vi.resetModules();
-    await import('../../public/js/landing.js');
-    state.mockRestore();
-    expect(document.documentElement.classList.contains('js')).toBe(false);
-    document.dispatchEvent(new Event('DOMContentLoaded'));
-    expect(document.documentElement.classList.contains('js')).toBe(true);
   });
 });

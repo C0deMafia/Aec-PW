@@ -42,8 +42,10 @@
  */
 
 /**
+ * @typedef {'schema' | 'evidence_grounding' | 'low_confidence' | 'phone_number_guard' | 'dosage_guard'
+ *   | 'critical_escalation' | 'contact_resolution' | 'prompt_injection' | 'live_check'} CheckId
  * @typedef {object} VerificationCheck
- * @property {string} id
+ * @property {CheckId} id
  * @property {CheckStatus} status
  * @property {string} message
  */
@@ -65,17 +67,22 @@
  */
 
 /**
- * @typedef {object} LinkItem
+ * @typedef {object} LiveCheckSource
  * @property {string} url
- * @property {string} [title] Live check sources.
- * @property {string} [label] Maps links.
+ * @property {string} title
+ */
+
+/**
+ * @typedef {object} MapsLink
+ * @property {string} url
+ * @property {string} label
  */
 
 /**
  * @typedef {object} LiveCheckResult
  * @property {LiveCheckStatus} status
  * @property {string} note
- * @property {LinkItem[]} sources
+ * @property {LiveCheckSource[]} sources
  */
 
 /**
@@ -102,7 +109,7 @@
  * @property {VerificationReport} verification
  * @property {LiveCheckResult} liveCheck
  * @property {string} smsText
- * @property {LinkItem[]} mapsLinks
+ * @property {MapsLink[]} mapsLinks
  * @property {string} disclaimer
  * @property {CardMeta} meta
  */
@@ -134,7 +141,7 @@
  */
 
 /**
- * @typedef {object} AppConfig
+ * @typedef {object} PublicConfig
  * @property {Language[]} languages Empty when the server sent none (the markup default stays).
  * @property {Country[]} countries Never empty.
  * @property {Limits} limits
@@ -158,12 +165,14 @@
 /**
  * Why POST /api/analyze did not return a card.
  * @typedef {object} AnalyzeFailure
- * @property {string} code API error code, or `NETWORK` / `TIMEOUT` for client-side failures.
+ * @property {FailureCode} code API error code, or `NETWORK` / `TIMEOUT` for client-side failures.
  * @property {string} [message]
  * @property {string[]} [details]
  * @property {string} [requestId]
  * @property {number} [retryAfterMs]
  */
+
+/** @typedef {'VALIDATION_ERROR' | 'PAYLOAD_TOO_LARGE' | 'RATE_LIMITED' | 'AI_UNAVAILABLE' | 'AI_TIMEOUT' | 'AI_BAD_OUTPUT' | 'AI_UPSTREAM_ERROR' | 'NOT_FOUND' | 'INTERNAL' | 'NETWORK' | 'TIMEOUT'} FailureCode */
 
 /** @typedef {{ card: ActionCard } | ({ card?: undefined } & AnalyzeFailure)} AnalyzeResult */
 

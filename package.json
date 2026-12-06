@@ -21,7 +21,9 @@
     "cf:dev": "wrangler dev",
     "cf:deploy": "wrangler deploy",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "lint:fix": "eslint . --fix",
+    "prepare": "husky"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -42,7 +44,9 @@
     "axe-core": "^4.14.1",
     "eslint": "^9.39.5",
     "globals": "^17.14.0",
+    "husky": "^9.1.7",
     "jsdom": "^31.0.1",
+    "lint-staged": "^16.4.0",
     "prettier": "^3.10.1",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
@@ -50,5 +54,14 @@
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.168.0"
+  },
+  "lint-staged": {
+    "*.{ts,js}": [
+      "prettier --write",
+      "eslint --fix"
+    ],
+    "*.{json,jsonc,yml,yaml,css,html,md}": [
+      "prettier --write"
+    ]
   }
 }

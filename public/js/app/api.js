@@ -11,7 +11,7 @@ import { parseConfig } from './config.js';
  * @typedef {import('../types.js').AnalyzeRequest} AnalyzeRequest
  * @typedef {import('../types.js').AnalyzeResult} AnalyzeResult
  * @typedef {import('../types.js').ActionCard} ActionCard
- * @typedef {import('../types.js').AppConfig} AppConfig
+ * @typedef {import('../types.js').PublicConfig} AppConfig
  *
  * @typedef {object} FailureView What the workspace shows for a failed request.
  * @property {string} message Plain-language error, with validation details and the reference id.
@@ -69,7 +69,9 @@ const JSON_HEADERS = Object.freeze({ Accept: 'application/json' });
  */
 export async function fetchConfig() {
   const res = await fetch('/api/config', { headers: JSON_HEADERS });
-  if (!res.ok) throw new Error(`GET /api/config failed with ${res.status}`);
+  if (!res.ok) {
+    throw new Error(`GET /api/config failed with ${res.status}`);
+  }
   /** @type {unknown} */
   const body = await res.json();
   return parseConfig(body);
@@ -96,7 +98,7 @@ function failureFromResponse(res, body) {
   const error = isRecord(body) && isRecord(body.error) ? body.error : {};
   const code = error.code ?? lookup(STATUS_CODES, String(res.status)) ?? UNKNOWN_CODE;
   return {
-    code: String(code),
+    code: /** @type {import('../types.js').FailureCode} */ (String(code)),
     message: String(error.message ?? ''),
     details: Array.isArray(error.details) ? error.details.map(String) : [],
     requestId: typeof error.requestId === 'string' ? error.requestId : undefined,
@@ -122,7 +124,9 @@ export async function postAnalyze(body, timeoutMs) {
     });
     /** @type {unknown} */
     const data = await res.json().catch(() => null);
-    if (res.ok && isRecord(data) && !data.error) return { card: /** @type {ActionCard} */ (data) };
+    if (res.ok && isRecord(data) && !data.error) {
+      return { card: /** @type {ActionCard} */ (data) };
+    }
     return failureFromResponse(res, data);
   } catch (err) {
     return { code: errorName(err) === 'AbortError' ? 'TIMEOUT' : 'NETWORK' };
@@ -139,14 +143,54 @@ export async function postAnalyze(body, timeoutMs) {
  */
 export function describeFailure({ code, message = '', details = [], requestId, retryAfterMs: wait = 0 }) {
   const known = lookup(ERROR_MESSAGES, code) ? code : UNKNOWN_CODE;
-  const info =
-    known === 'VALIDATION_ERROR' ? (details.length ? details.join('; ') : message).slice(0, MAX_DETAIL_CHARS) : '';
-  const text = [lookup(ERROR_MESSAGES, known), info && `(${info})`, requestId && `Reference: ${requestId}.`]
-    .filter(Boolean)
-    .join(' ');
+  const info = failureDetails(known, details, message);
+  const text = failureMessage(known, info, requestId);
   return {
     message: text,
-    retryAfterMs: RETRY_CODES.has(known) ? (known === 'RATE_LIMITED' ? wait : 0) : null,
+    retryAfterMs: retryDelay(known, wait),
     showFallback: FALLBACK_CODES.has(known),
   };
+}
+
+/**
+ * @param {string} known
+ * @param {string[]} details
+ * @param {string} message
+ * @returns {string}
+ */
+function failureDetails(known, details, message) {
+  if (known !== 'VALIDATION_ERROR') {
+    return '';
+  }
+  const content = details.length > 0 ? details.join('; ') : message;
+  return content.slice(0, MAX_DETAIL_CHARS);
+}
+
+/**
+ * @param {string} known
+ * @param {string} info
+ * @param {string | undefined} requestId
+ * @returns {string}
+ */
+function failureMessage(known, info, requestId) {
+  const parts = [lookup(ERROR_MESSAGES, known)];
+  if (info) {
+    parts.push(`(${info})`);
+  }
+  if (requestId) {
+    parts.push(`Reference: ${requestId}.`);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * @param {string} known
+ * @param {number} wait
+ * @returns {number | null}
+ */
+function retryDelay(known, wait) {
+  if (!RETRY_CODES.has(known)) {
+    return null;
+  }
+  return known === 'RATE_LIMITED' ? wait : 0;
 }

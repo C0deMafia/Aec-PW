@@ -23,11 +23,13 @@ import { containsEvidence } from './text.js';
 
 /** Facts below this confidence are flagged for human confirmation. */
 const LOW_CONFIDENCE_THRESHOLD = 0.6;
+const PERCENT_SCALE = 100;
 /** Share of facts that must be traceable to the Intake for the card to count as verified. */
 const MIN_GROUNDING_SCORE = 0.8;
 /** Checks that must pass for the card to be marked "verified". */
 const MUST_PASS: ReadonlySet<CheckId> = new Set<CheckId>(['evidence_grounding', 'low_confidence', 'prompt_injection']);
 
+/** Inputs to runVerification. */
 export interface VerificationInput {
   output: ModelOutput;
   /** Text typed by the user (trusted as evidence). */
@@ -39,6 +41,7 @@ export interface VerificationInput {
   language?: string;
 }
 
+/** Repaired card content plus the Verification Report. */
 export interface VerificationResult {
   summary: string;
   facts: VerifiedFact[];
@@ -56,8 +59,12 @@ export interface VerificationResult {
  * only in the model's transcription of attached files (`transcribed`), or nowhere.
  */
 function factStatus(evidence: string, userText: string, transcription: string | undefined): FactStatus {
-  if (containsEvidence(userText, evidence)) return 'grounded';
-  if (transcription !== undefined && containsEvidence(transcription, evidence)) return 'transcribed';
+  if (containsEvidence(userText, evidence)) {
+    return 'grounded';
+  }
+  if (transcription !== undefined && containsEvidence(transcription, evidence)) {
+    return 'transcribed';
+  }
   return 'unverified';
 }
 
@@ -73,14 +80,15 @@ function verifyFacts(output: ModelOutput, userText: string, hasFiles: boolean, g
   });
 }
 
-/** Number of facts whose evidence was found in the input. */
 const traceableCount = (facts: readonly VerifiedFact[]): number =>
   facts.filter((f) => f.status !== 'unverified').length;
 
 /** Share of facts traceable to the input, rounded to 2 decimals (0 when there are no facts). */
 export function groundingScoreOf(facts: readonly VerifiedFact[]): number {
-  if (facts.length === 0) return 0;
-  return Math.round((traceableCount(facts) / facts.length) * 100) / 100;
+  if (facts.length === 0) {
+    return 0;
+  }
+  return Math.round((traceableCount(facts) / facts.length) * PERCENT_SCALE) / PERCENT_SCALE;
 }
 
 function groundingCheck(facts: readonly VerifiedFact[], score: number): VerificationCheck {
@@ -95,7 +103,7 @@ function groundingCheck(facts: readonly VerifiedFact[], score: number): Verifica
   return {
     id: 'evidence_grounding',
     status: score >= MIN_GROUNDING_SCORE ? 'pass' : 'warn',
-    message: `${traceable} of ${facts.length} facts are traceable to the input (${Math.round(score * 100)}%).`,
+    message: `${String(traceable)} of ${String(facts.length)} facts are traceable to the input (${String(Math.round(score * PERCENT_SCALE))}%).`,
   };
 }
 
@@ -118,8 +126,12 @@ function guardActions(output: ModelOutput, guard: AdviceGuard): VerifiedAction[]
     const instruction = guard.advice(action.instruction);
     const rationale = guard.advice(action.rationale);
     const flags: ActionFlag[] = [];
-    if (instruction.redacted || rationale.redacted) flags.push('number_redacted');
-    if (instruction.dosed || rationale.dosed) flags.push('dosage_removed');
+    if (instruction.redacted || rationale.redacted) {
+      flags.push('number_redacted');
+    }
+    if (instruction.dosed || rationale.dosed) {
+      flags.push('dosage_removed');
+    }
     return { ...action, instruction: instruction.text, rationale: rationale.text, flags };
   });
 }
@@ -133,7 +145,7 @@ function guardChecks(guard: AdviceGuard): VerificationCheck[] {
       message:
         redactions === 0
           ? 'No unverified phone numbers in the answer.'
-          : `Removed ${redactions} unverified phone number(s); use the verified contacts below.`,
+          : `Removed ${String(redactions)} unverified phone number(s); use the verified contacts below.`,
     },
     {
       id: 'dosage_guard',
@@ -141,7 +153,7 @@ function guardChecks(guard: AdviceGuard): VerificationCheck[] {
       message:
         dosageEdits === 0
           ? 'No medication doses were suggested.'
-          : `Removed ${dosageEdits} suggested medication dose(s); follow a doctor's prescription.`,
+          : `Removed ${String(dosageEdits)} suggested medication dose(s); follow a doctor's prescription.`,
     },
   ];
 }

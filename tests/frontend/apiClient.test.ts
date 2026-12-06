@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeFailure, fetchConfig, postAnalyze } from '../../public/js/app/api.js';
 import { DEFAULT_CONFIG, FALLBACK_COUNTRY, parseConfig } from '../../public/js/app/config.js';
+import type { AnalyzeFailure } from '../../public/js/types.js';
 import { listCountries } from '../../src/domain/contacts.js';
 import { makeCard } from './fixtures.js';
 
@@ -18,7 +19,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('describeFailure', () => {
   it('offers retry at once and the emergency number for transient AI failures', () => {
-    for (const code of ['AI_TIMEOUT', 'AI_BAD_OUTPUT', 'AI_UPSTREAM_ERROR', 'INTERNAL', 'NETWORK', 'TIMEOUT']) {
+    for (const code of [
+      'AI_TIMEOUT',
+      'AI_BAD_OUTPUT',
+      'AI_UPSTREAM_ERROR',
+      'INTERNAL',
+      'NETWORK',
+      'TIMEOUT',
+    ] as const) {
       const view = describeFailure({ code });
       expect(view.retryAfterMs, code).toBe(0);
       expect(view.showFallback, code).toBe(true);
@@ -53,7 +61,9 @@ describe('describeFailure', () => {
 
   it('only shows details for validation errors and treats unknown codes as INTERNAL', () => {
     expect(describeFailure({ code: 'PAYLOAD_TOO_LARGE', message: 'secret' }).message).not.toContain('secret');
-    expect(describeFailure({ code: 'constructor' })).toEqual(describeFailure({ code: 'INTERNAL' }));
+    expect(describeFailure({ code: 'constructor' } as unknown as AnalyzeFailure)).toEqual(
+      describeFailure({ code: 'INTERNAL' }),
+    );
   });
 });
 
@@ -69,7 +79,7 @@ describe('postAnalyze', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     });
-    expect(JSON.parse(String(init?.body))).toEqual(body);
+    expect(JSON.parse(init?.body as string)).toEqual(body);
   });
 
   it('reads the error envelope and the Retry-After header (capped at a minute)', async () => {
@@ -109,7 +119,9 @@ describe('postAnalyze', () => {
     stubFetch(
       (_url, init) =>
         new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
         }),
     );
     await expect(postAnalyze(body, 10)).resolves.toEqual({ code: 'TIMEOUT' });

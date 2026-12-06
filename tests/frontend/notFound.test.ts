@@ -37,14 +37,13 @@ describe('404.html', () => {
     expect(doc.querySelector('a.skip-link')?.getAttribute('href')).toBe('#main');
     expect(doc.querySelectorAll('main#main')).toHaveLength(1);
     expect(Array.from(doc.querySelectorAll('h1')).map((h) => h.textContent)).toEqual(['Page not found']);
-    for (const selector of ['header', 'footer']) expect(doc.querySelector(selector), selector).not.toBeNull();
+    for (const selector of ['header', 'footer']) {
+      expect(doc.querySelector(selector), selector).not.toBeNull();
+    }
   });
 
   it('links to the home page and the workspace with descriptive text', () => {
-    const links = Array.from(doc.querySelectorAll('main a')).map((a) => [
-      a.textContent?.trim(),
-      a.getAttribute('href'),
-    ]);
+    const links = Array.from(doc.querySelectorAll('main a')).map((a) => [a.textContent.trim(), a.getAttribute('href')]);
     expect(links).toEqual([
       ['Go to the home page', '/'],
       ['Open the workspace', '/app'],
@@ -65,6 +64,8 @@ describe('404.html', () => {
   it('loads only the shared and 404 stylesheets, both of which exist', () => {
     const sheets = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map((l) => l.getAttribute('href'));
     expect(sheets).toEqual(['/css/base.css', '/css/notFound.css']);
-    for (const href of sheets) expect(existsSync(resolve(process.cwd(), `public${href}`))).toBe(true);
+    for (const href of sheets) {
+      expect(existsSync(resolve(process.cwd(), `public${String(href)}`))).toBe(true);
+    }
   });
 });

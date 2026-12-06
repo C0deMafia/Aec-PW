@@ -86,7 +86,9 @@ describe('POST /api/analyze when the client disconnects', () => {
       structure: (_parts, signal) => {
         resolveSeen(signal);
         return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+          signal.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          });
         });
       },
       liveCheck: () => Promise.reject(new Error('not used')),
@@ -106,8 +108,16 @@ describe('POST /api/analyze when the client disconnects', () => {
     const signal = await seen;
     expect(signal.aborted).toBe(false);
     req.destroy();
-    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+    await new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => {
+        resolve();
+      });
+    });
     expect(signal.aborted).toBe(true);
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
   });
 });

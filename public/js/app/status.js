@@ -26,7 +26,9 @@ function createErrorAlert({ errorBox, errorText, retryBtn }, win) {
     errorText.textContent = message;
     errorBox.classList.toggle('is-visible', Boolean(message));
     retryBtn.hidden = true;
-    if (retryAfterMs === null) return;
+    if (retryAfterMs === null) {
+      return;
+    }
     retryTimer = win.setTimeout(() => {
       retryBtn.hidden = false;
     }, retryAfterMs);

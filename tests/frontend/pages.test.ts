@@ -91,6 +91,9 @@ describe('page views', () => {
     expect(a?.textContent).toBe(`Critical severity: Road accident — ${XSS}`);
     expect(li?.querySelector('img')).toBeNull();
     expect(li?.querySelector('.sev-icon')?.classList.contains('sev-critical')).toBe(true);
+  });
+
+  it('falls back to an unknown severity icon for unexpected severities', () => {
     const [odd] = renderRecentItems([
       { id: 'x', createdAt: 0, card: { severity: '__proto__' } } as unknown as Parameters<
         typeof renderRecentItems
@@ -127,14 +130,20 @@ describe('page views', () => {
     expect(suggestions).toHaveLength(3);
     expect(suggestions[0]?.querySelector('button')?.dataset.sample).toBe(SAMPLES[0]?.id);
     expect(suggestions[0]?.textContent).toContain('Try sample');
+  });
+
+  it('renders the sample grid with input tags and a labelled button', () => {
     const grid = renderSampleGrid(SAMPLES);
     expect(grid).toHaveLength(6);
-    const photo = grid.find((li) => li.textContent?.includes('Photo of a prescription'));
+    const photo = grid.find((li) => li.textContent.includes('Photo of a prescription'));
     expect(Array.from(photo?.querySelectorAll('.input-tags li') ?? []).map((l) => l.textContent)).toEqual([
       'Text',
       'Photo',
     ]);
     expect(photo?.querySelector('button')?.textContent).toBe('Use this sample: Photo of a prescription');
+  });
+
+  it('defaults unknown sample inputs to a Text tag', () => {
     const odd = renderSampleGrid([
       { id: 'z', title: 'Z', description: 'd', inputs: ['bogus'], icon: 'info' } as unknown as Parameters<
         typeof renderSampleGrid

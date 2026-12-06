@@ -94,10 +94,10 @@ describe('createLogger', () => {
   it('writes to stdout by default', () => {
     const writes: string[] = [];
     const original = process.stdout.write.bind(process.stdout);
-    process.stdout.write = ((chunk: string) => {
+    process.stdout.write = (chunk: string) => {
       writes.push(chunk);
       return true;
-    }) as typeof process.stdout.write;
+    };
     try {
       createLogger().error('to stdout');
     } finally {
