@@ -51,7 +51,7 @@ An agent implementing or modifying LifeBridge MUST follow the stack, file layout
 │   ├── logger.ts / errors.ts    # structured JSON logs; AppError + error envelope
 │   ├── middleware/              # security (helmet CSP, rate limiters), requestId, errorHandler
 │   ├── routes/                  # analyze (POST /api/analyze), meta (GET /api/config)
-│   ├── services/                # analyze (orchestration), gemini (SDK + failover), prompt, cache (LRU)
+│   ├── services/                # analyze (orchestration), sharedAnalysis (request sharing), gemini (SDK + failover), prompt, cache (LRU)
 │   ├── domain/
 │   │   ├── schema.ts            # zod: AnalyzeRequest, ModelOutput, ActionCard types; Gemini JSON schema
 │   │   ├── verify.ts            # runVerification(): pipeline of small checks → Verification Report
