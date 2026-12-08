@@ -12,9 +12,9 @@ import { errorName } from '../safe.js';
  * @typedef {import('./status.js').Status} Status
  */
 
-const MS_PER_MINUTE = 60_000;
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
+const MS_PER_MINUTE = MS_PER_SECOND * SECONDS_PER_MINUTE;
 /** Seconds always show two digits, e.g. `0:05`. */
 const SECOND_DIGITS = 2;
 const PERMISSION_ERROR_NAMES = new Set(['NotAllowedError', 'SecurityError']);

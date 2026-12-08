@@ -15,6 +15,7 @@ import type { Logger } from '../logger.js';
 import { cacheKey, type LruCache } from './cache.js';
 import { ModelOutputError, type GeminiAnalyzer } from './gemini.js';
 import { buildLiveCheckClaims, buildUserParts, type GeminiPart } from './prompt.js';
+import { awaitSharedAnalysis, findSharedAnalysis, startSharedAnalysis } from './sharedAnalysis.js';
 
 /** Collaborators injected into analyzeIntake. */
 export interface AnalyzeDeps {
@@ -154,67 +155,6 @@ function callSignalFactory(timeoutMs: number, cancel: AbortSignal): () => AbortS
   return () => AbortSignal.any([cancel, AbortSignal.timeout(timeoutMs)]);
 }
 
-/** One Gemini pipeline shared by identical concurrent requests. */
-interface SharedAnalysis {
-  readonly card: Promise<ActionCard>;
-  readonly cancel: AbortController;
-  waiters: number;
-}
-
-/** In-flight work is scoped to the cache so separate service instances never share private cards. */
-const IN_FLIGHT = new WeakMap<LruCache<ActionCard>, Map<string, SharedAnalysis>>();
-
-function pendingAnalyses(cache: LruCache<ActionCard>): Map<string, SharedAnalysis> {
-  let pending = IN_FLIGHT.get(cache);
-  if (pending === undefined) {
-    pending = new Map();
-    IN_FLIGHT.set(cache, pending);
-  }
-  return pending;
-}
-
-/** A promise that rejects with AI_TIMEOUT once `signal` aborts (never settles without a signal). */
-function whenAborted(signal: AbortSignal | undefined): { gone: Promise<never>; stopListening: () => void } {
-  if (signal === undefined) {
-    return { gone: new Promise<never>(() => undefined), stopListening: () => undefined };
-  }
-  let onAbort = (): void => undefined;
-  const gone = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      reject(new AppError('AI_TIMEOUT'));
-    };
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  return {
-    gone,
-    stopListening: () => {
-      signal.removeEventListener('abort', onAbort);
-    },
-  };
-}
-
-/**
- * Waits for a shared card on behalf of one client. A client that disconnects stops waiting
- * on its own; the shared Gemini work is cancelled only when no client is left waiting.
- */
-async function awaitShared(shared: SharedAnalysis, clientSignal: AbortSignal | undefined): Promise<ActionCard> {
-  shared.waiters += 1;
-  const { gone, stopListening } = whenAborted(clientSignal);
-  try {
-    return await Promise.race([shared.card, gone]);
-  } finally {
-    stopListening();
-    shared.waiters -= 1;
-    if (shared.waiters === 0) {
-      shared.cancel.abort();
-    }
-  }
-}
-
 /** Runs the model pipeline for a cache miss. */
 async function analyzeUncached(
   request: AnalyzeRequest,
@@ -275,40 +215,6 @@ function verifiedCard(
   });
 }
 
-/** Starts the pipeline for a cache miss and registers it so identical requests can share it. */
-function startShared(
-  request: AnalyzeRequest,
-  requestId: string,
-  deps: AnalyzeDeps,
-  elapsedMs: () => number,
-  key: string,
-): SharedAnalysis {
-  const cancel = new AbortController();
-  const shared: SharedAnalysis = {
-    card: analyzeUncached(request, requestId, deps, elapsedMs, cancel.signal),
-    cancel,
-    waiters: 0,
-  };
-  const pending = pendingAnalyses(deps.cache);
-  pending.set(key, shared);
-  void shared.card
-    .then(
-      (card) => {
-        // A failed live check is transient: do not pin it in the cache for the whole TTL.
-        if (card.liveCheck.status !== 'error') {
-          deps.cache.set(key, card);
-        }
-      },
-      () => undefined,
-    )
-    .finally(() => {
-      if (pending.get(key) === shared) {
-        pending.delete(key);
-      }
-    });
-  return shared;
-}
-
 /** Orchestrates an Intake, sharing identical cache misses until the pipeline settles. */
 export async function analyzeIntake(
   request: AnalyzeRequest,
@@ -325,11 +231,21 @@ export async function analyzeIntake(
   if (cached !== undefined) {
     return { card: cached, cached: true };
   }
-  const existing = pendingAnalyses(deps.cache).get(key);
+  const existing = findSharedAnalysis(deps.cache, key);
   if (existing !== undefined) {
-    const card = await awaitShared(existing, clientSignal);
+    const card = await awaitSharedAnalysis(existing, clientSignal);
     return { card: { ...card, meta: { ...card.meta, requestId, latencyMs: elapsedMs() } }, cached: false };
   }
-  const shared = startShared(request, requestId, deps, elapsedMs, key);
-  return { card: await awaitShared(shared, clientSignal), cached: false };
+  const shared = startSharedAnalysis({
+    cache: deps.cache,
+    key,
+    run: (cancel) => analyzeUncached(request, requestId, deps, elapsedMs, cancel),
+    cacheSuccessfulResult: (card) => {
+      // A failed live check is transient: do not pin it in the cache for the whole TTL.
+      if (card.liveCheck.status !== 'error') {
+        deps.cache.set(key, card);
+      }
+    },
+  });
+  return { card: await awaitSharedAnalysis(shared, clientSignal), cached: false };
 }

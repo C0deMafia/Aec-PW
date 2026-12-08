@@ -4,48 +4,41 @@ import type { AllowedMimeType } from './schema.js';
  * Magic-byte sniffing: confirms an uploaded file really is the type it claims,
  * so a script or executable cannot be smuggled in with a fake MIME type.
  */
-const ascii = (bytes: Uint8Array, start: number, end: number): string =>
-  String.fromCharCode(...bytes.subarray(start, end));
-const byte = (hex: string): number => Number.parseInt(hex, 16);
-const JPEG_SIGNATURE = [byte('ff'), byte('d8'), byte('ff')] as const;
-const PNG_SIGNATURE = [
-  byte('89'),
-  byte('50'),
-  byte('4e'),
-  byte('47'),
-  byte('0d'),
-  byte('0a'),
-  byte('1a'),
-  byte('0a'),
-] as const;
-const WEBM_SIGNATURE = [byte('1a'), byte('45'), byte('df'), byte('a3')] as const;
-const ID3_SIGNATURE = [byte('49'), byte('44'), byte('33')] as const;
-const BYTE_0 = 0;
-const BYTE_1 = 1;
-const BYTE_4 = 4;
-const BYTE_8 = 8;
-const BYTE_12 = 12;
-const BYTE_24 = 24;
-const MPEG_FRAME_MASK = byte('e0');
+/** RIFF containers (WEBP, WAVE) name their format after the 8-byte chunk header. */
+const RIFF_FORMAT_OFFSET = 8;
+const MP4_FORMAT_OFFSET = 4;
+const MPEG_FRAME_OFFSET = 1;
+const MPEG_FRAME_MASK = 0xe0;
+const MPEG_SYNC_BYTE = 0xff;
+/** Base64 characters to decode: 24 characters are 18 bytes, enough for every signature below. */
+const SNIFF_BASE64_CHARS = 24;
 
-const startsWith = (bytes: Uint8Array, sig: readonly number[]): boolean => sig.every((b, i) => bytes[i] === b);
+/** True when the file starts with a binary signature, written as lowercase hex. */
+function hasHexPrefix(head: Uint8Array, signature: string): boolean {
+  return Buffer.from(head).toString('hex').startsWith(signature);
+}
 
-const SNIFFERS: Readonly<Record<AllowedMimeType, (b: Uint8Array) => boolean>> = {
-  'image/jpeg': (b) => startsWith(b, JPEG_SIGNATURE),
-  'image/png': (b) => startsWith(b, PNG_SIGNATURE),
-  'image/webp': (b) => ascii(b, BYTE_0, BYTE_4) === 'RIFF' && ascii(b, BYTE_8, BYTE_12) === 'WEBP',
-  'application/pdf': (b) => ascii(b, BYTE_0, BYTE_4 + 1) === '%PDF-',
-  'audio/webm': (b) => startsWith(b, WEBM_SIGNATURE),
-  'audio/ogg': (b) => ascii(b, BYTE_0, BYTE_4) === 'OggS',
-  'audio/wav': (b) => ascii(b, BYTE_0, BYTE_4) === 'RIFF' && ascii(b, BYTE_8, BYTE_12) === 'WAVE',
-  'audio/mp4': (b) => ascii(b, BYTE_4, BYTE_8) === 'ftyp',
-  'audio/mpeg': (b) =>
-    startsWith(b, ID3_SIGNATURE) ||
-    (b[BYTE_0] === byte('ff') && ((b[BYTE_1] ?? 0) & MPEG_FRAME_MASK) === MPEG_FRAME_MASK),
+/** True when an ASCII marker appears at the given byte offset. */
+function hasText(head: Uint8Array, marker: string, offset: number): boolean {
+  return String.fromCharCode(...head.subarray(offset, offset + marker.length)) === marker;
+}
+
+const SNIFFERS: Readonly<Record<AllowedMimeType, (head: Uint8Array) => boolean>> = {
+  'image/jpeg': (head) => hasHexPrefix(head, 'ffd8ff'),
+  'image/png': (head) => hasHexPrefix(head, '89504e470d0a1a0a'),
+  'image/webp': (head) => hasText(head, 'RIFF', 0) && hasText(head, 'WEBP', RIFF_FORMAT_OFFSET),
+  'application/pdf': (head) => hasText(head, '%PDF-', 0),
+  'audio/webm': (head) => hasHexPrefix(head, '1a45dfa3'),
+  'audio/ogg': (head) => hasText(head, 'OggS', 0),
+  'audio/wav': (head) => hasText(head, 'RIFF', 0) && hasText(head, 'WAVE', RIFF_FORMAT_OFFSET),
+  'audio/mp4': (head) => hasText(head, 'ftyp', MP4_FORMAT_OFFSET),
+  'audio/mpeg': (head) =>
+    hasText(head, 'ID3', 0) ||
+    (head[0] === MPEG_SYNC_BYTE && ((head[MPEG_FRAME_OFFSET] ?? 0) & MPEG_FRAME_MASK) === MPEG_FRAME_MASK),
 };
 
 /** True when the first bytes of the base64 payload match the declared MIME type. */
 export function matchesMagicBytes(mimeType: AllowedMimeType, base64: string): boolean {
-  const head = Buffer.from(base64.slice(BYTE_0, BYTE_24), 'base64');
+  const head = Buffer.from(base64.slice(0, SNIFF_BASE64_CHARS), 'base64');
   return SNIFFERS[mimeType](new Uint8Array(head));
 }

@@ -7,52 +7,32 @@ const DEFAULT_FALLBACK_MODELS: readonly string[] = ['gemini-3.5-flash-lite', 'ge
 
 /** Google Search grounding is available on the free tier for this model. */
 const DEFAULT_LIVE_CHECK_MODEL = 'gemini-2.5-flash';
+const MILLISECONDS_PER_SECOND = 1000;
 const LIMITS = {
   port: { min: 1, max: 65_535, fallback: 8080 },
   rateLimit: { min: 1, max: 1000, general: 20, analyze: 6 },
   cacheTtlSeconds: { min: 0, max: 86_400, fallback: 600 },
   cacheEntries: { min: 0, max: 10_000, fallback: 100 },
   timeoutMs: { min: 1000, max: 120_000, fallback: 30_000 },
-  millisecondsPerSecond: 1000,
 } as const;
+
+/** Integer environment variable with an allowed range and a default. */
+function intSetting(options: { min: number; max: number; fallback: number }): z.ZodDefault<z.ZodCoercedNumber> {
+  return z.coerce.number().int().min(options.min).max(options.max).default(options.fallback);
+}
 
 const EnvSchema = z.object({
   GEMINI_API_KEY: z.string().trim().optional(),
   GEMINI_MODEL: z.string().trim().min(1).default(DEFAULT_MODEL),
   GEMINI_FALLBACK_MODELS: z.string().trim().default(DEFAULT_FALLBACK_MODELS.join(',')),
   GEMINI_LIVE_CHECK_MODEL: z.string().trim().min(1).default(DEFAULT_LIVE_CHECK_MODEL),
-  PORT: z.coerce.number().int().min(LIMITS.port.min).max(LIMITS.port.max).default(LIMITS.port.fallback),
+  PORT: intSetting(LIMITS.port),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
-  RATE_LIMIT_PER_MINUTE: z.coerce
-    .number()
-    .int()
-    .min(LIMITS.rateLimit.min)
-    .max(LIMITS.rateLimit.max)
-    .default(LIMITS.rateLimit.general),
-  RATE_LIMIT_ANALYZE_PER_MINUTE: z.coerce
-    .number()
-    .int()
-    .min(LIMITS.rateLimit.min)
-    .max(LIMITS.rateLimit.max)
-    .default(LIMITS.rateLimit.analyze),
-  CACHE_TTL_SECONDS: z.coerce
-    .number()
-    .int()
-    .min(LIMITS.cacheTtlSeconds.min)
-    .max(LIMITS.cacheTtlSeconds.max)
-    .default(LIMITS.cacheTtlSeconds.fallback),
-  CACHE_MAX_ENTRIES: z.coerce
-    .number()
-    .int()
-    .min(LIMITS.cacheEntries.min)
-    .max(LIMITS.cacheEntries.max)
-    .default(LIMITS.cacheEntries.fallback),
-  GEMINI_TIMEOUT_MS: z.coerce
-    .number()
-    .int()
-    .min(LIMITS.timeoutMs.min)
-    .max(LIMITS.timeoutMs.max)
-    .default(LIMITS.timeoutMs.fallback),
+  RATE_LIMIT_PER_MINUTE: intSetting({ ...LIMITS.rateLimit, fallback: LIMITS.rateLimit.general }),
+  RATE_LIMIT_ANALYZE_PER_MINUTE: intSetting({ ...LIMITS.rateLimit, fallback: LIMITS.rateLimit.analyze }),
+  CACHE_TTL_SECONDS: intSetting(LIMITS.cacheTtlSeconds),
+  CACHE_MAX_ENTRIES: intSetting(LIMITS.cacheEntries),
+  GEMINI_TIMEOUT_MS: intSetting(LIMITS.timeoutMs),
 });
 
 /** Validated, immutable runtime configuration. */
@@ -94,7 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     nodeEnv: e.NODE_ENV,
     rateLimitPerMinute: e.RATE_LIMIT_PER_MINUTE,
     analyzeRateLimitPerMinute: e.RATE_LIMIT_ANALYZE_PER_MINUTE,
-    cacheTtlMs: e.CACHE_TTL_SECONDS * LIMITS.millisecondsPerSecond,
+    cacheTtlMs: e.CACHE_TTL_SECONDS * MILLISECONDS_PER_SECOND,
     cacheMaxEntries: e.CACHE_MAX_ENTRIES,
     geminiTimeoutMs: e.GEMINI_TIMEOUT_MS,
   });

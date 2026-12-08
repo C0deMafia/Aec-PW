@@ -26,20 +26,23 @@ export class ModelOutputError extends Error {
 }
 
 export const MAX_OUTPUT_TOKENS = 8192;
-/**
- * Models that accept `thinkingBudget: 0`. Turning thinking off keeps a lite
- * model without dynamic thinking. Newer lite models reject a zero budget and
- * get no thinking configuration.
- */
+/** Per-model deadline before failing over to the next model. */
+export const ATTEMPT_TIMEOUT_MS = 12_000;
+
+const STATUS_RE = /STATUS:\s*(CORROBORATED|CONTRADICTED|INCONCLUSIVE)/i;
+const MAX_SOURCES = 5;
+const MAX_NOTE_CHARS = 400;
+const MAX_SOURCE_TITLE_CHARS = 120;
+/** Gemini overload statuses that allow trying the next model. */
+const FAILOVER_STATUS_CODES = { tooManyRequests: 429, internalError: 500, unavailable: 503 } as const;
+const FAILOVER_STATUSES: ReadonlySet<number> = new Set(Object.values(FAILOVER_STATUS_CODES));
+/** Models that accept `thinkingBudget: 0`, which avoids slow dynamic thinking; newer lite models reject it. */
 const ZERO_THINKING_MODELS = /^gemini-(2\.5|3\.1)-/;
 
 /** Thinking settings for a model: off where supported, otherwise the model default. */
 export function thinkingConfigFor(model: string): { thinkingConfig?: { thinkingBudget: number } } {
   return ZERO_THINKING_MODELS.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {};
 }
-
-const STATUS_RE = /STATUS:\s*(CORROBORATED|CONTRADICTED|INCONCLUSIVE)/i;
-const MAX_SOURCES = 5;
 
 interface GroundingChunkLike {
   web?: { uri?: string; title?: string };
@@ -59,13 +62,8 @@ export function safeHttpUrl(raw: string | undefined): string | undefined {
   }
 }
 
-/** Maximum length of the live-check explanation shown to the user. */
-const MAX_NOTE_CHARS = 400;
-/** Maximum length of a source title. */
-const MAX_SOURCE_TITLE_CHARS = 120;
-
 /** The source for one grounding chunk, or undefined when it has no usable http(s) URL. */
-function sourceOf(chunk: GroundingChunkLike): LiveCheckSource | undefined {
+function sourceFromGroundingChunk(chunk: GroundingChunkLike): LiveCheckSource | undefined {
   const url = safeHttpUrl(chunk.web?.uri);
   if (url === undefined) {
     return undefined;
@@ -78,7 +76,7 @@ function groundingSources(chunks: readonly GroundingChunkLike[] | undefined): Li
   const sources: LiveCheckSource[] = [];
   const seen = new Set<string>();
   for (const chunk of chunks ?? []) {
-    const source = sourceOf(chunk);
+    const source = sourceFromGroundingChunk(chunk);
     if (source === undefined || seen.has(source.url)) {
       continue;
     }
@@ -124,10 +122,6 @@ export function parseModelJson(text: string | undefined): unknown {
   }
 }
 
-/** Gemini answers with these statuses when a model is overloaded or rate limited; another model may still work. */
-const FAILOVER_STATUS_CODES = { tooManyRequests: 429, internalError: 500, unavailable: 503 } as const;
-const FAILOVER_STATUSES: ReadonlySet<number> = new Set(Object.values(FAILOVER_STATUS_CODES));
-
 /** True when an SDK error means "try the next model" rather than "the request itself is wrong". */
 export function isFailoverError(err: unknown): boolean {
   const status = httpStatusOf(err);
@@ -138,27 +132,32 @@ export function isFailoverError(err: unknown): boolean {
  * Every model but the last gets its own deadline, so one stuck in a slow queue
  * hands over to the next instead of consuming the whole request budget.
  */
-function attemptSignalFor(signal: AbortSignal, isLast: boolean, attemptTimeoutMs: number | undefined): AbortSignal {
+function signalForModelAttempt(
+  signal: AbortSignal,
+  isLast: boolean,
+  attemptTimeoutMs: number | undefined,
+): AbortSignal {
   return attemptTimeoutMs === undefined || isLast
     ? signal
     : AbortSignal.any([signal, AbortSignal.timeout(attemptTimeoutMs)]);
 }
 
 /** Logs a failed attempt and rethrows it unless the next model may still succeed. */
-function handleAttemptError(
-  err: unknown,
-  model: string,
-  signal: AbortSignal,
-  attemptSignal: AbortSignal,
-  logger: Logger | undefined,
-): void {
-  if (signal.aborted) {
-    throw err;
+function handleAttemptError(options: {
+  error: unknown;
+  model: string;
+  requestSignal: AbortSignal;
+  attemptSignal: AbortSignal;
+  logger: Logger | undefined;
+}): void {
+  const { error, model, requestSignal, attemptSignal, logger } = options;
+  if (requestSignal.aborted) {
+    throw error;
   }
-  const stalled = attemptSignal !== signal && attemptSignal.aborted;
-  logger?.warn('Gemini model failover', { model, status: httpStatusOf(err), stalled });
-  if (!stalled && !isFailoverError(err)) {
-    throw err;
+  const stalled = attemptSignal !== requestSignal && attemptSignal.aborted;
+  logger?.warn('Gemini model failover', { model, status: httpStatusOf(error), stalled });
+  if (!stalled && !isFailoverError(error)) {
+    throw error;
   }
 }
 
@@ -175,19 +174,16 @@ export async function withModelFailover<T>(
 ): Promise<T> {
   let lastError: unknown = new Error('No Gemini model configured');
   for (const [i, model] of models.entries()) {
-    const attemptSignal = attemptSignalFor(signal, i === models.length - 1, attemptTimeoutMs);
+    const attemptSignal = signalForModelAttempt(signal, i === models.length - 1, attemptTimeoutMs);
     try {
       return await fn(model, attemptSignal);
     } catch (err) {
       lastError = err;
-      handleAttemptError(err, model, signal, attemptSignal, logger);
+      handleAttemptError({ error: err, model, requestSignal: signal, attemptSignal, logger });
     }
   }
   throw lastError;
 }
-
-/** Per-model deadline before failing over to the next model. */
-export const ATTEMPT_TIMEOUT_MS = 12_000;
 
 /** Generation config for the structured (JSON) call. */
 const structureConfig = (model: string, signal: AbortSignal) => ({
@@ -211,7 +207,7 @@ const liveCheckConfig = (model: string, signal: AbortSignal) => ({
 });
 
 /** `preferred` first (when given), then the remaining models in their original order. */
-const withPreferred = (models: readonly string[], preferred: string | undefined): readonly string[] =>
+const modelsWithPreferredFirst = (models: readonly string[], preferred: string | undefined): readonly string[] =>
   preferred === undefined ? models : [preferred, ...models.filter((m) => m !== preferred)];
 
 /**
@@ -230,7 +226,7 @@ export function createGeminiAnalyzer(options: {
   const ai = new GoogleGenAI({ apiKey: options.apiKey, apiVersion: 'v1beta' });
   const model = options.model;
   const models = [model, ...(options.fallbackModels ?? []).filter((m) => m !== model)];
-  const liveModels = withPreferred(models, options.liveCheckModel);
+  const liveModels = modelsWithPreferredFirst(models, options.liveCheckModel);
 
   return {
     model,
